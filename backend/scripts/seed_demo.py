@@ -7,6 +7,7 @@ Run from backend dir: python -m scripts.seed_demo (or python scripts/seed_demo.p
 from __future__ import annotations
 
 import json
+import os
 import secrets
 import uuid
 from pathlib import Path
@@ -42,7 +43,7 @@ DEMO_PARTICIPANT_EMAIL = "participant@test.com"
 DEMO_PARTICIPANT_NAME = "Demo Hospital B"
 DEMO_STUDY_NAME = "Demo Study"
 DEMO_STUDY_DESC = "Pre-seeded demo study for pilots and showcases."
-DEMO_PASSWORD = "demo-pass-change-me"
+DEMO_PASSWORD = os.environ.get("SECURECOLLAB_DEMO_PASSWORD", "demo-pass-change-me")
 REQUIRED_COLUMNS = [
     {"name": "value", "aliases": [], "data_type": "float", "required": True},
     {"name": "id", "aliases": ["subject_id"], "data_type": "float", "required": True},
@@ -267,7 +268,8 @@ def run_seed() -> dict:
         )
         session.commit()
 
-    return {"message": "Demo seed completed", "study_id": study_id, "demo_login": DEMO_CREATOR, "demo_password": DEMO_PASSWORD}
+    # The password is not returned or printed; it is DEMO_PASSWORD (env SECURECOLLAB_DEMO_PASSWORD).
+    return {"message": "Demo seed completed", "study_id": study_id, "demo_login": DEMO_CREATOR}
 
 
 if __name__ == "__main__":

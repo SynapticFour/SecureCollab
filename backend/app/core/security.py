@@ -111,7 +111,10 @@ def sanitize_text(value: str, max_len: int = 2000) -> str:
     """Strip HTML/script tags and enforce max length."""
     if not value:
         return ""
-    value = re.sub(r"<[^>]+>", "", value)
+    # Bound the input before any regex work, then strip tags. [^<>]* stops at the
+    # next "<", so the scan is linear; [^>]+ was quadratic on input like "<<<<".
+    value = value[: max_len * 4]
+    value = re.sub(r"<[^<>]*>", "", value)
     value = re.sub(r"javascript:", "", value, flags=re.IGNORECASE)
     return value.strip()[:max_len]
 

@@ -42,3 +42,17 @@ def test_sha3_256_hex_hex_output():
     h = sha3_256_hex("test")
     assert len(h) == 64
     assert all(c in "0123456789abcdef" for c in h)
+
+
+def test_sanitize_text_strips_tags_exactly():
+    assert sanitize_text("a <b>bold</b> c") == "a bold c"
+    assert sanitize_text("x < y and y > z") == "x  z"  # same result as before the regex change
+
+
+def test_sanitize_text_is_linear_on_unclosed_tags():
+    # "<[^>]+>" was quadratic on this input (CodeQL py/polynomial-redos).
+    import time
+
+    start = time.perf_counter()
+    sanitize_text("<" * 200_000, max_len=2000)
+    assert time.perf_counter() - start < 1.0
