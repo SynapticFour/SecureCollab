@@ -118,9 +118,9 @@ def jobs_approve(request: Request, job_id: int, user: AuthUser = Depends(require
         except BundleError as e:
             raise HTTPException(status_code=400, detail=str(e)) from e
         except ComputeBusyError as e:
-            raise HTTPException(status_code=503, detail=str(e)) from e
+            raise HTTPException(status_code=503, detail="Computation queue is full; retry later") from e
         except ComputeTimeoutError as e:
-            raise HTTPException(status_code=504, detail=str(e)) from e
+            raise HTTPException(status_code=504, detail="Computation timed out") from e
         except Exception:
             _log.exception("HE computation failed for job %s", job_id)
             raise HTTPException(status_code=500, detail="Computation failed. Check algorithm and columns.")

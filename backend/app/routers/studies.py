@@ -502,7 +502,8 @@ def studies_synthetic_upload(
                         issues.append(f"Fehlende Spalte: {name}")
         except Exception as e:
             schema_valid = False
-            issues.append(str(e))
+            # Report the kind of failure, not the exception text (it can echo file content).
+            issues.append(f"CSV konnte nicht gelesen werden ({type(e).__name__})")
         study_dir = STUDIES_UPLOADS_DIR / str(study_id)
         study_dir.mkdir(parents=True, exist_ok=True)
         path = study_dir / f"synthetic_{uuid.uuid4().hex}.csv"
@@ -720,11 +721,15 @@ def studies_job_approve(
         except BundleError as e:
             raise HTTPException(status_code=400, detail=str(e)) from e
         except ComputeBusyError as e:
-            raise HTTPException(status_code=503, detail=str(e)) from e
+            raise HTTPException(status_code=503, detail="Computation queue is full; retry later") from e
         except ComputeTimeoutError as e:
-            raise HTTPException(status_code=504, detail=str(e)) from e
+            raise HTTPException(status_code=504, detail="Computation timed out") from e
         except ValueError as e:
-            raise HTTPException(status_code=400, detail=str(e)) from e
+            # The message can carry internals of the computation; keep it in the log.
+            _log.warning("HE computation rejected input for study job %s: %s", job_id, e)
+            raise HTTPException(
+                status_code=400, detail="Invalid input for the selected algorithm or columns."
+            ) from e
         except Exception:
             _log.exception("HE computation failed for study job %s", job_id)
             raise HTTPException(status_code=500, detail="Computation failed. Check algorithm and columns.")
