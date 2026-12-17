@@ -36,6 +36,8 @@ Also open:
 - **A way for messages over the network.** The program works with a folder. An application has to
   bring the messages to the key holders and back, or the program learns to fetch them itself.
 - **A program with windows.** Key holders in law or audit firms will not use a command line.
+- **elastic-elgamal 0.4.** The version in use depends on two libraries with known weaknesses that do not
+  apply here (`counting/.cargo/audit.toml` says why). Change when 0.4 is released.
 - **Signed programs** for macOS and Windows, or the systems warn when they are opened.
 
 ### Step 6: taking part without a name
