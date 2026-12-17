@@ -12,6 +12,12 @@ This repository follows Semantic Versioning (`MAJOR.MINOR.PATCH`).
    - `git push origin vX.Y.Z`
 5. Verify GitHub release artifacts and notes.
 
+## Encrypted counting
+
+`counting/` has its own version. Set it in `counting/Cargo.toml` and `counting/wasm/package.json`, then
+tag `counting-vX.Y.Z`. The workflow builds programs and package, and makes a draft release with hashes.
+A person publishes it. "Run workflow" builds everything without a release.
+
 ## Versioning rules
 
 - `MAJOR`: breaking API/behavior changes

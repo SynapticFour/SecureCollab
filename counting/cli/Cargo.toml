@@ -1,0 +1,20 @@
+[package]
+name = "counting"
+description = "Key holder, organiser, offline answers and checking for encrypted-counting"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+argon2 = "0.5"
+chacha20poly1305 = "0.10"
+clap = { version = "4", features = ["derive"] }
+encrypted-counting.workspace = true
+rand_core.workspace = true
+rpassword = "7"
+serde.workspace = true
+serde_json.workspace = true
+zeroize = "1"

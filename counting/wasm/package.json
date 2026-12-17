@@ -1,0 +1,20 @@
+{
+  "name": "@synapticfour/encrypted-counting",
+  "version": "0.1.0",
+  "description": "Count answers that nobody can read. Not reviewed yet: do not use with real answers.",
+  "license": "Apache-2.0",
+  "repository": "github:SynapticFour/SecureCollab",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./encrypted_counting_wasm.d.ts",
+      "default": "./encrypted_counting_wasm.js"
+    },
+    "./node": {
+      "types": "./node.d.ts",
+      "default": "./node.js"
+    },
+    "./encrypted_counting_wasm_bg.wasm": "./encrypted_counting_wasm_bg.wasm"
+  },
+  "sideEffects": false
+}

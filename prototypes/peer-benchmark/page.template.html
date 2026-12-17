@@ -92,9 +92,9 @@ const word={about:'etwa',at_most:'höchstens',at_least:'mindestens'},opt=(l,v)=>
 const most=s=>s.kind=='at_least'||s.kind=='about'&&s.percent>=60?1:s.kind=='at_most'||s.percent<=40?0:null;
 const asks=T=>{const few=T.groups.find(g=>!g.shares);return[['Nur einen Teilnehmer entschlüsseln lassen',`Jeder Schlüsselhalter zählt selbst nach und hilft hier erst ab ${T.min_group} ${T.many}.`],
 ['Eine zu kleine Gruppe entschlüsseln lassen',few?`Deshalb gibt es für „${few.name}“ hier kein Ergebnis: Es sind nur ${few.size} ${T.many}.`:`Unter ${T.min_group} ${T.many} gibt es kein Ergebnis.`],
-['Eine fremde Antwort kopieren und vervielfachen','So ließe sich ein Teilnehmer aus der Summe ablesen. Wer eine fremde Antwort nicht kennt, kann den verlangten Beweis nicht liefern. Reine Kopien fallen beim Vergleich auf.'],
+['Eine fremde Antwort kopieren und vervielfachen','So ließe sich ein Teilnehmer aus der Summe ablesen. Jeder Beweis gilt aber nur für den, der geantwortet hat. Eine fremde oder veränderte Antwort wird deshalb nicht mitgezählt.'],
 ['Nach dem Ergebnis noch einmal fragen','Nach einer Runde löscht jeder Schlüsselhalter seinen Teil. Sonst ließe sich aus zwei Summen ein einzelner Teilnehmer errechnen.'],
-['Erfundene Teilnehmer dazumischen','Jeder Teilnehmer unterschreibt digital. Die Schlüsselhalter haben eine eigene Liste und lassen niemanden sonst zu.']]};
+['Erfundene Teilnehmer dazumischen','Jeder Teilnehmer unterschreibt digital. Gezählt wird nur, wen der Veranstalter auf seiner unterschriebenen Liste hat.']]};
 function draw(){
  const T=D[st.t],c=T.groups[st.g[st.t]],own=st.own[st.t],gap=T.style=='gap';
  $('title').textContent=T.title;$('intro').textContent=T.intro;$('gl').textContent=T.group_label;

@@ -65,7 +65,40 @@ jobs:
       - if: failure()
         run: docker logs api
 
-  # Separate from the product: own dependencies, invented participants only.
+  # Encrypted counting: a component of its own, see docs/COUNTING.md.
+  counting:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: counting
+    steps:
+      - uses: actions/checkout@v6
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: node vectors/check.mjs
+
+  counting-browser:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: counting
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
+      - run: ./wasm/build.sh
+      - run: cargo build --locked --release -p counting
+      - run: cd wasm/test && npm ci && npx playwright install --with-deps chromium firefox webkit
+      - run: cd wasm/test && npm run types && npm run round chromium firefox webkit
+
+  # Invented participants only.
   prototype-peer-benchmark:
     runs-on: ubuntu-latest
     defaults:
@@ -75,5 +108,4 @@ jobs:
       - uses: actions/checkout@v6
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
-      - run: cargo test --locked
       - run: cargo run --locked --release -- page.html topics/*.json

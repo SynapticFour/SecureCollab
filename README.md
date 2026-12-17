@@ -67,6 +67,10 @@ The right column is the intended cryptographic design. Under that model, and ass
 
 The statistics, the inputs, and the approximate times are in [docs/ALGORITHMS.md](docs/ALGORITHMS.md).
 
+## Encrypted counting
+
+[counting/](counting/) is a separate component: it counts answers that nobody can read, with proofs and three key holders, in Rust and in the browser. It has not been reviewed and is not for real answers yet. See [docs/COUNTING.md](docs/COUNTING.md).
+
 ## Limits
 
 - The interface is for synthetic or test data. It is not for patient data. `frontend/app/layout.tsx` says so. `backend/encrypt.py` reads `sample_clinical_data.csv` as the local example file.

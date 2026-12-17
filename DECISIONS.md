@@ -10,6 +10,12 @@ Track important architectural and operational decisions here.
 - **Decision:** What was chosen.
 - **Consequences:** Trade-offs, risks, and follow-up actions.
 
+### 2026-12-17 - All three key holders confirm one list, two open it
+
+- **Context:** Two of three key parts open a sum. If one confirmation by another key holder were enough, a dishonest one could confirm two lists and have both opened; their difference would be one participant's answers.
+- **Decision:** The organiser closes a round by naming members and uploads. Each key holder confirms one list per round, and helps only if all three confirmed the same one. A missing key holder has to be named by a person, after trying to reach it.
+- **Consequences:** A missing key holder costs a phone call. An organiser who closes wrongly cannot correct it once a key holder has confirmed. `counting/PROTOCOL.md` explains it, a test tries the attack.
+
 ### 2026-12-17 - Encrypted counting becomes a component of its own
 
 - **Context:** The peer comparison prototype is useful beyond one topic, and applications should be able to build on it. The study backend (Python, CKKS, one key per creator) offers neither proofs of correct uploads nor shared keys.

@@ -25,3 +25,10 @@ jobs:
         with:
           node-version: "22"
       - run: cd frontend && npm ci && npm audit --audit-level=high
+
+  cargo-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - run: cargo install cargo-audit --locked
+      - run: cd counting && cargo audit
