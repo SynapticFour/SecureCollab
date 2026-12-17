@@ -30,7 +30,7 @@ Every document under `docs/`, grouped as a tutorial, how-to guides, reference, a
 | Document | What it is |
 |----------|------------|
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Why the server, the database, and CKKS are arranged this way |
-| [COUNTING.md](COUNTING.md) | Encrypted counting with proofs: what the prototype needs to become a component |
+| [COUNTING.md](COUNTING.md) | Encrypted counting with proofs: what is there, and what is missing |
 | [CRYPTOGRAPHY.md](CRYPTOGRAPHY.md) | CKKS, commitments, and the audit chain |
 | [DECISION_MAKER.md](DECISION_MAKER.md) | A short German brief: proof of concept, not a medical device |
 

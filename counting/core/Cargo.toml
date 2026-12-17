@@ -1,0 +1,31 @@
+[package]
+name = "encrypted-counting"
+description = "Count answers that nobody can read: proofs, three key holders, and results anyone can check"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[features]
+default = ["holder"]
+# Creating and using key parts. Not needed in a browser.
+holder = ["dep:hpke"]
+
+[dependencies]
+base64ct = { version = "1", features = ["alloc"] }
+ed25519-dalek = { version = "2", features = ["rand_core", "zeroize"] }
+# Pinned: uploads and proofs depend on its exact behaviour.
+elastic-elgamal = { version = "=0.3.1", features = ["serde"] }
+hpke = { version = "0.12", default-features = false, features = ["alloc", "x25519"], optional = true }
+merlin = "3"
+rand_chacha = "0.3"
+rand_core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+zeroize = { version = "1", features = ["serde"] }
+
+[dev-dependencies]
+rand = "0.8"

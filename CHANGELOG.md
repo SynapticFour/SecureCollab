@@ -7,7 +7,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
-- Prototype for encrypted counting with proofs and three key holders (`prototypes/peer-benchmark`), with invented participants only, and the steps to a component (`docs/COUNTING.md`).
+- Encrypted counting (`counting/`): a Rust library, the program `counting` for key holders and organisers, and a package for browsers and Node.js. Not reviewed, not for real answers. What is missing: `docs/COUNTING.md`.
+- Prototype with invented participants (`prototypes/peer-benchmark`), which runs on that library.
 
 ### Fixed: results
 

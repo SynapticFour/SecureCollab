@@ -20,9 +20,9 @@ Planned production-oriented features. Current state is Phase 1 (hobby / proof of
 
 ### Encrypted counting (separate track)
 
-Comparing answers that nobody can read, with proofs and three key holders. Runs as a
-[prototype](prototypes/peer-benchmark/) with invented participants. Steps to a reusable component:
-[docs/COUNTING.md](docs/COUNTING.md).
+Comparing answers that nobody can read, with proofs and three key holders: [counting/](counting/).
+Library, browser package and key holder program work with invented participants. Next are an
+independent review and taking part without a name: [docs/COUNTING.md](docs/COUNTING.md).
 
 ## Phase 3 (if validated)
 

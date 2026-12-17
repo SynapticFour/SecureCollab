@@ -1,0 +1,17 @@
+{
+  "name": "encrypted-counting-test",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "types": "tsc --noEmit",
+    "round": "node round.mjs"
+  },
+  "dependencies": {
+    "@synapticfour/encrypted-counting": "file:../pkg"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "playwright": "^1.57.0",
+    "typescript": "^5.9.0"
+  }
+}

@@ -1,0 +1,10 @@
+# Both go away with elastic-elgamal 0.4, which is a beta in December 2026. Look again then.
+[advisories]
+ignore = [
+  # curve25519-dalek 4.1: wrong results only with a nightly compiler and AVX-512. This workspace
+  # pins a stable compiler, and core/build.rs stops a nightly build.
+  "RUSTSEC-2026-0620",
+  # crypto-bigint 0.5: timing. It comes with elliptic-curve, which elastic-elgamal needs only for
+  # groups that are not used here. Everything here is ristretto255.
+  "RUSTSEC-2026-0387",
+]
