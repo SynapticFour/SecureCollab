@@ -1,0 +1,2 @@
+openfhe==1.6.1.0.24.4
+cryptography==50.0.0

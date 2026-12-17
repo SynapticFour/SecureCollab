@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8">
+<title>Vergleich ohne Einblick</title>
+<meta name="claude:search" content="Interactive German page that compares a firm's yes/no security measures with firms of similar size, using invented firms. A person picks a size class and ticks own measures, then sees how common each one is. Below, it shows how answers stay encrypted, what the operator sees, and what is still missing. Also: peer benchmark, homomorphic encryption prototype, Maßnahmenvergleich.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap">
+<style>
+:root{color-scheme:light dark;--sea:light-dark(#bfe3ee,#12303c);--land:light-dark(#fbfbf2,#0d1c24);--ink:light-dark(#13242e,#e9f1f0);--soft:light-dark(#47606c,#a3b8bf);--line:light-dark(#13242e2e,#e9f1f033);--hot:light-dark(#c20d70,#ff6bb3);--bar:light-dark(#2f7f99,#62b4cd)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--land);color:var(--ink);font:17px/1.55 Overpass,"Segoe UI",sans-serif;overflow-x:clip}
+h1,h2{font-weight:800;line-height:1.08;margin:0;text-wrap:balance}h1{font-size:clamp(32px,5vw,50px)}h2{font-size:clamp(26px,3.4vw,36px)}h3{font-size:19px;line-height:1.25;margin:0 0 4px}
+p{margin:0;max-width:66ch}.note{font-size:14px;color:var(--soft)}
+.band{padding:clamp(30px,4.5vw,64px) max(5vw,16px)}.in{max-width:1160px;margin:auto}.sea{background:var(--sea)}
+button,select{font:inherit;color:inherit}:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+
+<style>
+.top{display:grid;gap:26px clamp(28px,5vw,72px);grid-template-columns:minmax(0,1fr)}
+@media(min-width:960px){.top{grid-template-columns:minmax(0,4fr) minmax(0,8fr)}}
+.lead{display:grid;gap:16px;align-content:start}
+.size{display:grid;gap:6px;font-weight:600}.size select{min-height:46px;font-size:16px;padding:0 12px;border:2px solid var(--ink);border-radius:6px;background:var(--land)}
+.find{font-size:20px;line-height:1.35;font-weight:600}
+.sheet{background:var(--land);border-radius:10px;padding:8px clamp(14px,2.4vw,28px) 18px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) 88px;gap:2px 16px;align-items:center;padding:11px 0;border-bottom:1px solid var(--line)}
+.row b{font-weight:600;line-height:1.3}
+.own{grid-column:2;grid-row:1/3;min-height:46px;border:2px solid var(--ink);border-radius:6px;background:none;font-weight:600;cursor:pointer}
+.own[aria-pressed=true]{background:var(--ink);color:var(--land)}
+.peer{display:grid;grid-template-columns:minmax(0,1fr) 8.6em;gap:12px;align-items:center;font-size:15px}
+.track{height:12px;background:var(--line);border-radius:3px;overflow:hidden}.track i{display:block;height:100%;background:var(--bar)}
+.miss .track i{background:var(--hot)}.miss .val{color:var(--hot);font-weight:600}
+.none{padding:30px 0}
+</style>
+<section class="band sea"><div class="in top">
+<div class="lead"><h1>Wie stehen wir im Vergleich zu ähnlichen Firmen?</h1>
+<p>Jede Firma beantwortet dieselben Fragen zu ihrer IT-Sicherheit. Alle sehen, wie verbreitet eine Maßnahme ist. Die Antworten der einzelnen Firma bleiben verschlüsselt, auch für den Betreiber.</p>
+<label class="size" for="size">Firmengröße<select id="size"></select></label>
+<p class="find" id="find" aria-live="polite"></p>
+<p class="note">Prototyp mit erfundenen Firmen und erfundenen Antworten. Die Verschlüsselung und die Rechnung dahinter sind echt, gegen Betrug von innen schützt der Prototyp noch nicht (siehe unten). Ihre Klicks bleiben in dieser Seite.</p></div>
+<div class="sheet" id="rows"></div>
+</div></section>
+
+<style>
+.path{display:grid;gap:14px;margin-top:26px;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr))}
+.path>div{background:var(--sea);border-radius:10px;padding:20px 20px 22px;display:grid;gap:8px;align-content:start}
+.path svg{height:74px;width:auto;max-width:100%;justify-self:start}.path p{font-size:16px}
+</style>
+<section class="band"><div class="in"><h2>Zum Lesen braucht es drei Schlüsselteile</h2>
+<div class="path">
+<div><svg viewBox="0 0 150 74" aria-hidden="true"><g fill="var(--ink)"><path d="M4 70V26l24-14v14l24-14v58z"/></g><g fill="var(--sea)"><path d="M12 36h10v10H12zM32 36h10v10H32zM22 54h12v16H22z"/></g><path d="M66 44h62m-12-11 12 11-12 11" fill="none" stroke="var(--hot)" stroke-width="5"/></svg>
+<h3>Die Firma verschlüsselt</h3><p>Das geschieht im eigenen Haus. Heraus gehen nur Firmenname, Größenklasse und ein Datenpaket von <span id="mb"></span> MB.</p></div>
+<div><svg viewBox="0 0 150 74" aria-hidden="true"><g fill="var(--ink)"><rect x="6" y="6" width="78" height="18" rx="3"/><rect x="6" y="29" width="78" height="18" rx="3"/><rect x="6" y="52" width="78" height="18" rx="3"/></g><g fill="var(--sea)"><circle cx="18" cy="15" r="4"/><circle cx="18" cy="38" r="4"/><circle cx="18" cy="61" r="4"/></g></svg>
+<h3>Der Betreiber sammelt</h3><p>Er hat keinen Teil des Schlüssels. Wird sein Server gestohlen, sind die Antworten für den Dieb nicht lesbar.</p></div>
+<div><svg viewBox="0 0 190 74" aria-hidden="true"><g fill="none" stroke="var(--ink)" stroke-width="8"><circle cx="24" cy="22" r="14"/><path d="M24 36v34m0-10h12"/><circle cx="84" cy="22" r="14"/><path d="M84 36v34m0-10h12"/><circle cx="144" cy="22" r="14"/><path d="M144 36v34m0-10h12"/></g></svg>
+<h3>Drei Unabhängige schließen auf</h3><p>Zum Beispiel <span id="holders"></span>. Jeder prüft die Liste der Firmen und addiert die verschlüsselten Antworten selbst. Nur diese Summe wird entschlüsselt, danach löscht er seinen Teil.</p></div>
+</div></div></section>
+
+<style>
+.two{display:grid;gap:30px clamp(28px,5vw,64px);grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr))}.two>div{display:grid;gap:14px;align-content:start}
+.hex{display:grid;grid-template-columns:6.2em minmax(0,1fr);gap:12px;padding:9px 0;border-bottom:1px solid var(--line)}.hex code{font:14px/1.5 ui-monospace,Menlo,monospace;overflow-wrap:anywhere;color:var(--soft)}
+.try{display:grid;gap:10px}.try button{min-height:48px;padding:8px 16px;text-align:left;border:2px solid var(--ink);border-radius:6px;background:var(--land);font-weight:600;cursor:pointer}.try button[aria-pressed=true]{background:var(--ink);color:var(--land)}
+.ans{background:var(--land);border-radius:10px;padding:18px 20px;min-height:8.5em}
+</style>
+<section class="band sea"><div class="in two">
+<div><h2>Das sieht der Betreiber</h2><p>Ein Ausschnitt aus den gespeicherten Antworten. Dieselben Antworten sehen jedes Mal anders aus.</p><div id="hex"></div></div>
+<div><h2>Was wäre, wenn der Betreiber neugierig ist?</h2><div class="try" id="try"></div><div class="ans" aria-live="polite"><h3 id="ah"></h3><p id="at"></p></div></div>
+</div></section>
+
+<style>
+.open{display:grid;gap:22px clamp(28px,5vw,64px);margin-top:24px;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr))}.open p{font-size:16px}
+</style>
+<section class="band"><div class="in"><h2>Was vor dem echten Einsatz noch fehlt</h2>
+<div class="open">
+<div><h3>Schutz gegen Betrug von innen</h3><p>Heute müssen sich alle an die Regeln halten. Eine Firma, die mit dem Betreiber gemeinsame Sache macht, kann die Antworten einer anderen Firma auslesen. Dagegen hilft ein mathematischer Nachweis, dass jede Firma nur eigene Ja- oder Nein-Antworten schickt.</p></div>
+<div><h3>Nachweis bei der Schlüsselerzeugung</h3><p>Ein unehrlicher Schlüsselhalter könnte beim Erzeugen den gemeinsamen Schlüssel gegen einen eigenen austauschen. Auch das muss nachprüfbar werden.</p></div>
+<div><h3>Prüfung durch Außenstehende</h3><p>Die Verschlüsselung stammt aus der freien Bibliothek OpenFHE. Ablauf und Programm hat noch keine unabhängige Fachperson geprüft.</p></div>
+<div><h3>Regeln für mehrere Runden</h3><p>Kommt zwischen zwei Runden nur eine Firma hinzu, verrät der Unterschied etwas über sie. Es braucht feste Regeln, wann eine neue Runde erscheinen darf.</p></div>
+<div><h3>Ersatz bei Ausfall</h3><p>Fehlt einer der drei Schlüsselhalter, gibt es kein Ergebnis. Die Runde muss dann mit neuen Schlüsseln wiederholt werden.</p></div>
+<div><h3>Was sichtbar bleibt</h3><p>Wer teilnimmt und wie groß die Firma ungefähr ist, steht offen da. Der Betreiber kennt außerdem die genauen Summen, veröffentlicht werden nur gerundete Werte.</p></div>
+</div></div></section>
+
+<style>.ask{display:grid;gap:14px}.ask ol{margin:0;padding-left:1.3em;display:grid;gap:10px;font-size:20px;line-height:1.35;font-weight:600;max-width:46ch}</style>
+<section class="band sea"><div class="in two"><h2>Drei Fragen an Sie</h2><div class="ask"><ol><li>Würden Sie bei so einem Vergleich mitmachen?</li><li>Würden Sie auch mitmachen, wenn der Betreiber Ihre Antworten lesen könnte?</li><li>Wem würden Sie einen der drei Schlüsselteile anvertrauen?</li></ol></div></div></section>
+
+<script>{
+const D=/*DATA*/null,$=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';');
+let cls=0,own=[1,1,0,0,0,1,0,0,1,0],ask=0;
+const word={about:'etwa',at_most:'höchstens',at_least:'mindestens'};
+const T=[['Nur eine Firma entschlüsseln lassen','Abgelehnt',`Jeder Schlüsselhalter zählt selbst nach und hilft erst ab ${D.min} Firmen.`],
+['Eine zu kleine Gruppe entschlüsseln lassen','Abgelehnt',`Deshalb gibt es für die Firmen ${D.classes[2].name} hier kein Ergebnis: Es sind nur ${D.classes[2].firms}.`],
+['Nach dem Ergebnis noch einmal fragen','Abgelehnt','Nach einer Runde löscht jeder Schlüsselhalter seinen Teil. Sonst ließe sich aus zwei Summen eine einzelne Firma errechnen.'],
+['Erfundene Firmen dazumischen','Abgelehnt','Jede Firma unterschreibt ihre Antworten digital. Die Schlüsselhalter kennen die echten Teilnehmer und lassen keine anderen zu.']];
+$('size').innerHTML=D.classes.map((c,i)=>`<option value="${i}">${esc(c.name)}</option>`).join('');
+$('mb').textContent=String(D.megabytes).replace('.',',');
+$('holders').textContent=D.holders.slice(0,-1).join(', ')+' und '+D.holders.at(-1);
+$('hex').innerHTML=D.uploads.slice(0,6).map(u=>`<div class="hex"><b>${esc(u.firm)}</b><code>${esc(u.hex.slice(0,64))}</code></div>`).join('');
+function draw(){
+ const c=D.classes[cls];$('size').value=cls;
+ if(!c.shares){$('find').textContent=`Kein Ergebnis: Hier haben nur ${c.firms} Firmen mitgemacht. Ab ${D.min} gibt es einen Vergleich.`;
+  $('rows').innerHTML=`<div class="none"><h3>Diese Gruppe ist zu klein</h3><p>Bei so wenigen Firmen ließe sich leicht erraten, wer was geantwortet hat. Die Schlüsselhalter geben das Ergebnis deshalb nicht frei.</p></div>`;return}
+ const miss=c.shares.map((s,i)=>!own[i]&&s.kind!='at_most'&&s.percent>=60),n=miss.filter(Boolean).length;
+ $('find').textContent=n?`Ihnen ${n==1?'fehlt eine Maßnahme':'fehlen '+n+' Maßnahmen'}, die von den ${c.firms} Firmen dieser Größe die meisten haben.`:`Was die meisten der ${c.firms} Firmen dieser Größe haben, haben Sie auch.`;
+ $('rows').innerHTML=D.questions.map((q,i)=>{const s=c.shares[i];return `<div class="row${miss[i]?' miss':''}"><b id="q${i}">${esc(q.text)}</b><button class="own" id="o${i}" data-i="${i}" aria-pressed="${!!own[i]}" aria-label="Wir: ${esc(q.text)}">${own[i]?'Ja':'Nein'}</button><div class="peer"><div class="track"><i style="width:${s.percent}%"></i></div><span class="val">${word[s.kind]} ${s.percent} %</span></div></div>`}).join('')+'<p class="note" style="padding-top:12px">Rechts Ihre eigene Antwort zum Umschalten, links der Anteil der Firmen mit Ja.</p>'}
+function tell(){$('try').innerHTML=T.map((t,i)=>`<button id="t${i}" data-i="${i}" aria-pressed="${i==ask}">${esc(t[0])}</button>`).join('');$('ah').textContent=T[ask][1];$('at').textContent=T[ask][2]}
+$('size').addEventListener('change',e=>{cls=+e.target.value;draw()});
+$('rows').addEventListener('click',e=>{const b=e.target.closest('.own');if(b){own[b.dataset.i]=own[b.dataset.i]?0:1;draw();$(b.id).focus()}});
+$('try').addEventListener('click',e=>{const b=e.target.closest('button');if(b){ask=+b.dataset.i;tell();$(b.id).focus()}});
+const start=d=>{if(d&&d.own){cls=d.cls;own=d.own;ask=d.ask}draw();tell()};
+const hot=window.claude?.hot;hot?.snapshot?.(()=>({cls,own,ask}));
+hot?.ready?hot.ready(start):start(hot?.data);
+}</script></body></html>

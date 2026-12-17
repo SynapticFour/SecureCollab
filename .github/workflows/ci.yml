@@ -64,3 +64,14 @@ jobs:
           docker exec api python -m scripts.demo_flow
       - if: failure()
         run: docker logs api
+
+  # Separate from the product: own dependencies, invented firms only.
+  prototype-peer-benchmark:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install -r prototypes/peer-benchmark/requirements.txt "pytest==9.2.0" "ruff==0.15.22"
+      - run: cd prototypes/peer-benchmark && ruff check . && pytest -q && python demo.py /tmp/page.html
