@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
 from app.config import settings
-from app.core.security import rate_limit
+from app.core.security import _resolve_role, rate_limit
 from app.core.tokens import issue_access_token, secret_key_is_default
 from app.services.user_service import authenticate_user, create_user
 
@@ -30,7 +30,7 @@ def auth_register(request: Request, body: AuthCredentials):
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     token = issue_access_token(user.email, ttl=settings.token_ttl_seconds)
-    return {"token": token, "email": user.email, "token_type": "bearer"}
+    return {"token": token, "email": user.email, "token_type": "bearer", "role": _resolve_role(user.email)}
 
 
 @router.post("/login")
@@ -44,5 +44,6 @@ def auth_login(request: Request, body: AuthCredentials):
         "token": token,
         "email": user.email,
         "token_type": "bearer",
+        "role": _resolve_role(user.email),
         "using_default_secret": secret_key_is_default(),
     }

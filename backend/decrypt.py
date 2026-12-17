@@ -15,7 +15,7 @@ def format_result(data: dict) -> str:
     for k, v in data.items():
         lines.append(f"  {k}: {v}")
     lines.append("")
-    lines.append("Rohdaten wurden auf dem Server nicht entschlüsselt.")
+    lines.append("Raw data was not decrypted on the server.")
     return "\n".join(lines)
 
 
@@ -27,10 +27,10 @@ def main() -> None:
     if len(sys.argv) >= 3:
         secret_path = Path(sys.argv[2])
     if not result_path.exists():
-        print(f"Fehler: {result_path} nicht gefunden.", file=sys.stderr)
+        print(f"Error: {result_path} not found.", file=sys.stderr)
         sys.exit(1)
     if not secret_path.exists():
-        print(f"Fehler: Secret-Datei {secret_path} nicht gefunden.", file=sys.stderr)
+        print(f"Error: secret file {secret_path} not found.", file=sys.stderr)
         sys.exit(1)
     data = json.loads(result_path.read_text(encoding="utf-8"))
     if data.get("encrypted"):

@@ -95,18 +95,6 @@ class Settings(BaseSettings):
         le=7 * 24 * 3600,
         validation_alias=AliasChoices("token_ttl_seconds", "SECURECOLLAB_TOKEN_TTL_SECONDS"),
     )
-    # Planned (unused): blockchain anchoring. Kept so operators can set secrets
-    # without code changes when the feature lands. Do not treat as active.
-    polygon_rpc_url: str | None = Field(
-        default=None,
-        description="Polygon RPC URL for planned anchoring (unused)",
-        validation_alias=AliasChoices("polygon_rpc_url", "POLYGON_RPC_URL"),
-    )
-    polygon_private_key: str | None = Field(
-        default=None,
-        description="Private key for planned anchoring (unused; never commit)",
-        validation_alias=AliasChoices("polygon_private_key", "POLYGON_PRIVATE_KEY"),
-    )
 
     @property
     def upload_dir_path(self) -> Path:

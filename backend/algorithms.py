@@ -13,7 +13,8 @@ from __future__ import annotations
 
 import base64
 import json
-import math
+import sys
+from pathlib import Path
 from typing import Any
 
 import tenseal as ts
@@ -45,7 +46,7 @@ def _reject_secret(bundle: dict[str, Any]) -> None:
 def _load_vectors(bundle: dict[str, Any], column_names: list[str]):
     _reject_secret(bundle)
     if not _get_vectors_bundle(bundle):
-        raise ValueError("Mehrere Spalten nur bei Bundle mit 'vectors' möglich")
+        raise ValueError("Multiple columns require a bundle with 'vectors'")
     ctx = ts.context_from(bundle["public_context"])
     n = bundle.get("n")
     if n is None:
@@ -163,15 +164,15 @@ def run_descriptive_statistics(
     ctx, enc, n = _load_bundle(bundle, col)
     if n < 1:
         raise ValueError("Algorithm 'descriptive_statistics' requires n >= 1")
-    cubed = enc.square() * enc
+    squared = enc.square()
     return _result(
         "descriptive_statistics",
         n,
         bundle["public_context"],
         {
             "sum": _pack(enc.sum()),
-            "sum_sq": _pack(enc.square().sum()),
-            "sum_cubes": _pack(cubed.sum()),
+            "sum_sq": _pack(squared.sum()),
+            "sum_cubes": _pack((squared * enc).sum()),
         },
         column=col,
     )
@@ -242,15 +243,6 @@ def run_linear_regression(
         },
         predictor=c1,
         target=c2,
-    )
-
-
-def run_distribution(
-    bundle: dict[str, Any], selected_columns: list[str]
-) -> EncryptedResult:
-    raise ValueError(
-        "Algorithm 'distribution' is not available: CKKS cannot sort or bin by value. "
-        "Index-split histograms were removed because they are not a distribution of the data."
     )
 
 
@@ -425,22 +417,28 @@ def run_federated_mean_aggregation(
     bundle: dict[str, Any], selected_columns: list[str]
 ) -> EncryptedResult:
     col = selected_columns[0] if selected_columns else None
-    ctx, enc, n = _load_bundle(bundle, col)
+    weight_col = None
+    w_enc = None
+    if _get_vectors_bundle(bundle) and selected_columns and len(selected_columns) >= 2:
+        weight_col = selected_columns[1]
+        if weight_col not in bundle.get("vectors", {}):
+            raise ValueError(
+                f"Algorithm 'federated_mean_aggregation': weight column '{weight_col}' not found."
+            )
+        _ctx, encs, n = _load_vectors(bundle, [selected_columns[0], weight_col])
+        enc = encs[selected_columns[0]]
+        w_enc = encs[weight_col]
+    else:
+        _ctx, enc, n = _load_bundle(bundle, col)
     cts = {
         "sum": _pack(enc.sum()),
         "sum_sq": _pack(enc.square().sum()),
     }
     meta: dict[str, Any] = {"value_column": col, "per_institution_n": [n]}
-    if _get_vectors_bundle(bundle) and selected_columns and len(selected_columns) >= 2:
-        if selected_columns[1] not in bundle.get("vectors", {}):
-            raise ValueError(
-                f"Algorithm 'federated_mean_aggregation': weight column '{selected_columns[1]}' not found."
-            )
-        ctx, encs, n = _load_vectors(bundle, selected_columns[:2])
-        v_enc, w_enc = encs[selected_columns[0]], encs[selected_columns[1]]
+    if w_enc is not None and weight_col is not None:
         cts["sum_w"] = _pack(w_enc.sum())
-        cts["sum_vw"] = _pack((v_enc * w_enc).sum())
-        meta["weight_column"] = selected_columns[1]
+        cts["sum_vw"] = _pack((enc * w_enc).sum())
+        meta["weight_column"] = weight_col
     return _result("federated_mean_aggregation", n, bundle["public_context"], cts, **meta)
 
 
@@ -476,7 +474,6 @@ ALGORITHMS = {
     "correlation": run_correlation,
     "group_comparison": run_group_comparison,
     "linear_regression": run_linear_regression,
-    "distribution": run_distribution,
     "mean": run_mean_legacy,
     "multi_group_comparison": run_multi_group_comparison,
     "logistic_regression_approx": run_logistic_regression_approx,
@@ -490,243 +487,17 @@ ALGORITHMS = {
 FEDERATED_ALGORITHMS = frozenset({"mean", "descriptive_statistics", "federated_mean_aggregation"})
 
 
-def _dec_scalar(ctx, b64: str) -> float:
-    vec = ts.lazy_ckks_vector_from(_b64d(b64))
-    vec.link_context(ctx)
-    return float(vec.decrypt()[0])
+def _load_finalize():
+    """Client-side finalize lives in the SDK. Fall back to the sibling checkout."""
+    try:
+        from securecollab.finalize import finalize_encrypted_result as fn
+        return fn
+    except ImportError:
+        sdk = Path(__file__).resolve().parents[1] / "sdk"
+        if str(sdk) not in sys.path:
+            sys.path.insert(0, str(sdk))
+        from securecollab.finalize import finalize_encrypted_result as fn
+        return fn
 
 
-def finalize_encrypted_result(secret_context_bytes: bytes, result: dict[str, Any]) -> dict[str, Any]:
-    """Decrypt encrypted sufficient statistics and finish scalar math. Local only."""
-    if not result.get("encrypted"):
-        return result
-    ctx = ts.context_from(secret_context_bytes)
-    alg = result.get("algorithm")
-    n = int(result.get("n") or 0)
-    ct = result.get("ciphertexts") or {}
-    meta = dict(result.get("plain_meta") or {})
-
-    def d(key: str) -> float:
-        if key not in ct:
-            raise ValueError(f"Missing ciphertext '{key}' for algorithm '{alg}'")
-        return _dec_scalar(ctx, ct[key])
-
-    if alg == "mean":
-        return {"mean": round(d("sum") / n, 4) if n else 0.0}
-
-    if alg == "descriptive_statistics":
-        s, s2, s3 = d("sum"), d("sum_sq"), d("sum_cubes")
-        mean_val = s / n
-        mean_sq = s2 / n
-        var = max(mean_sq - mean_val * mean_val, 0.0)
-        std_dev = math.sqrt(var)
-        mean_cubes = s3 / n
-        # third central moment from raw moments
-        mu3 = mean_cubes - 3 * mean_val * mean_sq + 2 * mean_val**3
-        skew = (mu3 / (std_dev**3)) if std_dev and std_dev > 1e-10 else 0.0
-        return {
-            "mean": round(mean_val, 4),
-            "std_dev": round(std_dev, 4),
-            "variance": round(var, 4),
-            "min": round(mean_val - 2 * std_dev, 4),
-            "max": round(mean_val + 2 * std_dev, 4),
-            "iqr_approx": round(1.35 * std_dev if std_dev else 0.0, 4),
-            "skewness_approx": round(skew, 4),
-            "n": n,
-        }
-
-    if alg == "correlation":
-        s1, s2, s12 = d("sum1"), d("sum2"), d("sum12")
-        ss1, ss2 = d("sum_sq1"), d("sum_sq2")
-        m1, m2 = s1 / n, s2 / n
-        var1 = max(ss1 / n - m1 * m1, 0.0)
-        var2 = max(ss2 / n - m2 * m2, 0.0)
-        cov = s12 / n - m1 * m2
-        denom = math.sqrt(var1 * var2)
-        corr = (cov / denom) if denom else 0.0
-        return {"correlation": round(corr, 4), "column1": meta.get("column1"), "column2": meta.get("column2")}
-
-    if alg == "group_comparison":
-        n1, n2 = int(meta["n1"]), int(meta["n2"])
-        m1 = d("sum1") / n1
-        m2 = d("sum2") / n2
-        return {
-            "group1_mean": round(m1, 4),
-            "group2_mean": round(m2, 4),
-            "difference": round(m1 - m2, 4),
-        }
-
-    if alg == "linear_regression":
-        mx = d("sum_x") / n
-        my = d("sum_y") / n
-        cov_xy = d("sum_xy") / n - mx * my
-        var_x = d("sum_xx") / n - mx * mx
-        slope = (cov_xy / var_x) if var_x else 0.0
-        intercept = my - slope * mx
-        return {
-            "slope": round(slope, 4),
-            "intercept": round(intercept, 4),
-            "predictor": meta.get("predictor"),
-            "target": meta.get("target"),
-        }
-
-    if alg == "multi_group_comparison":
-        names = list(meta.get("group_names") or [])
-        groups_out = []
-        if meta.get("mode") == "masks":
-            for name in names:
-                ni = max(d(f"{name}__n"), 1e-6)
-                sv = d(f"{name}__sum")
-                sv2 = d(f"{name}__sum_sq")
-                mean_i = sv / ni
-                var_i = max((sv2 / ni) - mean_i * mean_i, 0.0)
-                groups_out.append(
-                    {"name": name, "mean": round(mean_i, 4), "std_dev": round(math.sqrt(var_i), 4), "n": int(round(ni))}
-                )
-        else:
-            sizes = list(meta.get("group_sizes") or [])
-            for name, size in zip(names, sizes):
-                sv = d(f"{name}__sum")
-                sv2 = d(f"{name}__sum_sq")
-                mean_g = sv / size
-                var_g = max((sv2 / size) - mean_g * mean_g, 0.0)
-                groups_out.append(
-                    {"name": name, "mean": round(mean_g, 4), "std_dev": round(math.sqrt(var_g), 4), "n": size}
-                )
-        pairwise = []
-        for i in range(len(groups_out)):
-            for j in range(i + 1, len(groups_out)):
-                diff = groups_out[i]["mean"] - groups_out[j]["mean"]
-                pairwise.append(
-                    {
-                        "group_a": groups_out[i]["name"],
-                        "group_b": groups_out[j]["name"],
-                        "difference": round(diff, 4),
-                        "significant_approx": abs(diff) > 0.5,
-                    }
-                )
-        return {"groups": groups_out, "pairwise_differences": pairwise}
-
-    if alg == "logistic_regression_approx":
-        feature_cols = list(meta.get("feature_columns") or [])
-        mean_y = d("sum_y") / n
-        coeffs = {}
-        for fc in feature_cols:
-            mean_x = d(f"{fc}__sum") / n
-            cov_xy = d(f"{fc}__xy") / n - mean_x * mean_y
-            var_x = d(f"{fc}__xx") / n - mean_x * mean_x
-            coeffs[fc] = round((cov_xy / var_x) if var_x else 0.0, 4)
-        intercept = mean_y - sum(coeffs[fc] * (d(f"{fc}__sum") / n) for fc in feature_cols)
-        return {
-            "coefficients": coeffs,
-            "intercept": round(intercept, 4),
-            "convergence_iterations": 1,
-            "approximate_accuracy": "Linear approximation only – not for clinical decisions.",
-        }
-
-    if alg == "pearson_correlation_matrix":
-        cols = list(meta.get("columns") or [])
-        means = {c: d(f"{c}__sum") / n for c in cols}
-        matrix: dict[str, dict[str, float]] = {c: {} for c in cols}
-        pairs = []
-        for i, ca in enumerate(cols):
-            matrix[ca][ca] = 1.0
-            for cb in cols[i + 1 :]:
-                cov = d(f"{ca}__{cb}__prod") / n - means[ca] * means[cb]
-                var_a = max(d(f"{ca}__sum_sq") / n - means[ca] ** 2, 1e-10)
-                var_b = max(d(f"{cb}__sum_sq") / n - means[cb] ** 2, 1e-10)
-                r = cov / math.sqrt(var_a * var_b)
-                matrix[ca][cb] = round(r, 4)
-                matrix[cb][ca] = round(r, 4)
-                pairs.append({"col_a": ca, "col_b": cb, "r": round(r, 4)})
-        pairs.sort(key=lambda x: -abs(x["r"]))
-        strongest = pairs[:5]
-        for p in strongest:
-            r = abs(p["r"])
-            if r < 0.2:
-                p["interpretation"] = "weak"
-            elif r < 0.5:
-                p["interpretation"] = "moderate"
-            elif r < 0.8:
-                p["interpretation"] = "strong"
-            else:
-                p["interpretation"] = "very strong"
-        return {"matrix": matrix, "strongest_correlations": strongest}
-
-    if alg == "survival_analysis_approx":
-        total_time = d("sum_t")
-        total_events = d("sum_e")
-        mean_time = total_time / n if n else 0.0
-        hazard_rate = total_events / total_time if total_time else 0.0
-        median_approx = 0.5 * total_time / max(total_events, 1) if total_events else mean_time
-        timepoints = {
-            round(mean_time * 0.25, 1): 0.75,
-            round(mean_time * 0.5, 1): 0.5,
-            round(mean_time * 0.75, 1): 0.25,
-        }
-        return {
-            "median_survival_approx": round(median_approx, 4),
-            "survival_at_timepoints": timepoints,
-            "hazard_rate": round(hazard_rate, 6),
-            "groups": [{"name": "all", "median_survival": round(median_approx, 4), "hazard_ratio": 1.0}],
-        }
-
-    if alg == "prevalence_and_risk":
-        n_o, n_e, a = d("sum_o"), d("sum_e"), d("sum_oe")
-        n_unexposed = n - n_e
-        if n_unexposed < 1:
-            n_unexposed = 1
-        c = n_o - a
-        rate_exposed = a / n_e if n_e else 0.0
-        rate_unexposed = c / n_unexposed
-        prevalence = n_o / n if n else 0.0
-        relative_risk = (rate_exposed / rate_unexposed) if rate_unexposed else 0.0
-        b = n_e - a
-        dd = n_unexposed - c
-        odds_ratio = (a * dd) / (b * c) if (b * c) else 0.0
-        return {
-            "prevalence": round(prevalence, 4),
-            "relative_risk": round(relative_risk, 4),
-            "odds_ratio": round(odds_ratio, 4),
-            "n_exposed": int(round(n_e)),
-            "n_unexposed": int(round(n_unexposed)),
-            "confidence_interval_approx": "Use decrypted counts for exact CI",
-        }
-
-    if alg == "federated_mean_aggregation":
-        mean_val = d("sum") / n if n else 0.0
-        mean_sq = d("sum_sq") / n if n else 0.0
-        var = max(mean_sq - mean_val * mean_val, 0.0)
-        std_error = math.sqrt(var / n) if n else 0.0
-        weighted_mean = mean_val
-        if "sum_w" in ct and "sum_vw" in ct:
-            sw = d("sum_w")
-            if sw:
-                weighted_mean = d("sum_vw") / sw
-        return {
-            "global_mean": round(mean_val, 4),
-            "weighted_mean": round(weighted_mean, 4),
-            "per_institution_n": meta.get("per_institution_n", [n]),
-            "total_n": n,
-            "std_error": round(std_error, 4),
-        }
-
-    if alg == "subgroup_analysis":
-        subgroups_out = []
-        for mask_col in meta.get("mask_columns") or []:
-            nm = max(d(f"{mask_col}__n"), 1e-6)
-            sv = d(f"{mask_col}__sum")
-            sv2 = d(f"{mask_col}__sum_sq")
-            mean_s = sv / nm
-            var_s = max((sv2 / nm) - mean_s * mean_s, 0.0)
-            subgroups_out.append(
-                {
-                    "name": mask_col,
-                    "mean": round(mean_s, 4),
-                    "std_dev": round(math.sqrt(var_s), 4),
-                    "n_approx": int(round(nm)),
-                }
-            )
-        return {"subgroups": subgroups_out}
-
-    raise ValueError(f"Cannot finalize unknown algorithm '{alg}'")
+finalize_encrypted_result = _load_finalize()

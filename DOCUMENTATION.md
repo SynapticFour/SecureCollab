@@ -217,7 +217,7 @@ Diese Institutionen haben denselben regulatorischen Druck wie große Pharmaunter
 - ✓ Multi-Party-Workflow (mehrere Institutionen, eine Study)
 
 **Verfügbare Algorithmen:**
-Descriptive Statistics, Correlation, Group Comparison, Linear Regression. `distribution` is unavailable (CKKS cannot bin by value).
+Descriptive Statistics, Correlation, Group Comparison, Linear Regression. `distribution` is not in the registry (CKKS cannot bin by value).
 
 **Hosting:** Einzelner Server (z. B. Hetzner), ca. 50 €/Monat.
 **Status:** Funktionierend, demonstrierbar, nicht produktionsreif.

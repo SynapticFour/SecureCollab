@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from .crypto import _sha3
+from .crypto import _sha3, local_state_path
 from .http import api_get
 
 INITIAL_HASH = "0" * 64
@@ -15,7 +15,7 @@ INITIAL_HASH = "0" * 64
 
 def _local_audit_path(institution_email: str) -> Path:
     safe = "".join(c if c.isalnum() or c in "._-" else "_" for c in institution_email)
-    return Path(f"{safe}_local_audit.jsonl")
+    return local_state_path("audit", f"{safe}_local_audit.jsonl")
 
 
 def write_local_audit(institution_email: str, action: str, details: dict) -> str:
@@ -36,25 +36,25 @@ def verify_audit(api_base_url: str, study_id: int, local_audit_path: str = "") -
 def verify_audit_trail(study_id: str, api_base_url: str, institution_email: str = "") -> dict[str, Any]:
     data = api_get(api_base_url, f"/studies/{study_id}/audit_trail", email=institution_email)
     if not isinstance(data, list):
-        return {"chain_valid": False, "own_entries_verified": False, "anomalies": ["Audit-Trail-Format ungültig"], "total_entries": 0}
+        return {"chain_valid": False, "own_entries_verified": False, "anomalies": ["Audit trail response was not a list"], "total_entries": 0}
     anomalies = []
     prev_hash = INITIAL_HASH
     for i, e in enumerate(data):
         entry_hash = e.get("entry_hash", "")
         previous_hash = e.get("previous_hash", "")
         if previous_hash != prev_hash:
-            anomalies.append(f"Eintrag {i}: previous_hash stimmt nicht mit Vorgänger entry_hash überein.")
+            anomalies.append(f"Entry {i}: previous_hash does not match the previous entry_hash.")
         ts_str = e.get("created_at", "")
         details_str = json.dumps(e.get("details") if isinstance(e.get("details"), dict) else {}, sort_keys=True)
         payload = f"{e.get('action_type', '')}{e.get('actor_email', '')}{details_str}{ts_str}{previous_hash}"
         expected = _sha3(payload)
         if entry_hash != expected:
-            anomalies.append(f"Eintrag {i}: entry_hash stimmt nicht mit berechnetem Hash überein.")
+            anomalies.append(f"Entry {i}: entry_hash does not match the recomputed hash.")
         prev_hash = entry_hash
     chain_valid = len(anomalies) == 0
     own_verified = True
     if institution_email and chain_valid:
-        commit_log = Path(f"{study_id}_commitments.log")
+        commit_log = local_state_path("commitments", f"{study_id}.log")
         if commit_log.exists():
             local_hashes = set()
             for line in commit_log.read_text().strip().splitlines():
@@ -72,7 +72,7 @@ def verify_audit_trail(study_id: str, api_base_url: str, institution_email: str 
             ]
             if local_hashes and not all(c in local_hashes for c in server_commitments):
                 own_verified = False
-                anomalies.append("Mindestens ein eigener Upload-Commitment auf dem Server fehlt im lokalen Log oder weicht ab.")
+                anomalies.append("A local commitment log is missing an upload commitment that the server has for this institution.")
     return {
         "chain_valid": chain_valid,
         "own_entries_verified": own_verified,

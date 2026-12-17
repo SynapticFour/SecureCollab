@@ -59,6 +59,11 @@ def create_db_and_tables():
 
     SQLModel.metadata.create_all(engine)
     with engine.connect() as conn:
+        conn.execute(text(
+            "CREATE UNIQUE INDEX IF NOT EXISTS uq_audit_study_previous "
+            "ON audit_log (study_id, previous_hash)"
+        ))
+        conn.commit()
         for table, col, typ, default in [
             ("datasets", "columns", "TEXT", "'[]'"),
             ("datasets", "organization", "TEXT", "''"),

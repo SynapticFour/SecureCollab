@@ -41,25 +41,14 @@ def run_computation(
 ) -> dict[str, Any]:
     """
     Run a registered HE algorithm on an encrypted bundle.
-    Returns encrypted sufficient statistics. `parameters` is accepted for the
-    job record but unused by current algorithms (reserved).
+    Returns encrypted sufficient statistics. `parameters` is ignored.
+    The study API rejects a non-empty parameters object.
     """
     if algorithm not in ALGORITHMS:
         raise ValueError(f"Unknown algorithm: {algorithm}. Allowed: {list(ALGORITHMS.keys())}")
     loaded = load_bundle(bundle)
     cols = _column_defaults(loaded, algorithm, selected_columns or [])
     return ALGORITHMS[algorithm](loaded, cols)
-
-
-def _add_ciphertexts(public_context: bytes, b64_a: str, b64_b: str) -> str:
-    import base64
-
-    ctx = ts.context_from(public_context)
-    va = ts.lazy_ckks_vector_from(base64.b64decode(b64_a))
-    vb = ts.lazy_ckks_vector_from(base64.b64decode(b64_b))
-    va.link_context(ctx)
-    vb.link_context(ctx)
-    return base64.b64encode((va + vb).serialize()).decode("ascii")
 
 
 def combine_encrypted_results(results: list[dict[str, Any]]) -> dict[str, Any]:
@@ -72,6 +61,7 @@ def combine_encrypted_results(results: list[dict[str, Any]]) -> dict[str, Any]:
     import base64
 
     public_ctx = base64.b64decode(first["public_context"])
+    ctx = ts.context_from(public_ctx)
     keys = set(first.get("ciphertexts") or {})
     for r in results[1:]:
         keys &= set(r.get("ciphertexts") or {})
@@ -79,10 +69,13 @@ def combine_encrypted_results(results: list[dict[str, Any]]) -> dict[str, Any]:
         raise ValueError("Datasets have no overlapping encrypted statistics to combine")
     combined_ct = {}
     for key in keys:
-        acc = first["ciphertexts"][key]
+        acc = ts.lazy_ckks_vector_from(base64.b64decode(first["ciphertexts"][key]))
+        acc.link_context(ctx)
         for r in results[1:]:
-            acc = _add_ciphertexts(public_ctx, acc, r["ciphertexts"][key])
-        combined_ct[key] = acc
+            nxt = ts.lazy_ckks_vector_from(base64.b64decode(r["ciphertexts"][key]))
+            nxt.link_context(ctx)
+            acc = acc + nxt
+        combined_ct[key] = base64.b64encode(acc.serialize()).decode("ascii")
     total_n = sum(int(r.get("n") or 0) for r in results)
     meta = dict(first.get("plain_meta") or {})
     meta["per_institution_n"] = [int(r.get("n") or 0) for r in results]

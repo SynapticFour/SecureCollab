@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import binascii
 import csv
 import io
 import json
@@ -10,8 +11,11 @@ import logging
 import secrets
 import uuid
 from pathlib import Path
+from typing import Any, NoReturn, cast
 
 from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Request, UploadFile
+from sqlalchemy import func, text
+from sqlalchemy.engine import CursorResult
 from sqlmodel import col, select
 
 from app.config import (
@@ -70,7 +74,7 @@ def _require_participant(session: Session, study_id: int, email: str) -> StudyPa
         )
     ).first()
     if not participant:
-        raise HTTPException(status_code=403, detail="Institution ist kein Teilnehmer")
+        raise HTTPException(status_code=403, detail="Caller is not a participant in this study")
     return participant
 
 
@@ -82,10 +86,26 @@ def _study_encryption_key(study: Study, participants: list[StudyParticipant]) ->
     return next((p.public_key_share for p in participants if p.public_key_share), "") or ""
 
 
+def _dry_run_valid(sub: SyntheticSubmission) -> bool:
+    try:
+        return bool(json.loads(sub.validation_result or "{}").get("schema_valid"))
+    except (json.JSONDecodeError, TypeError):
+        return False
+
+
+def _release_compute_claim(job_id: int) -> None:
+    with Session(engine) as session:
+        session.execute(
+            text("UPDATE jobs SET status = 'pending_approval' WHERE id = :id AND status = 'computing'"),
+            {"id": job_id},
+        )
+        session.commit()
+
+
 def _fingerprint(combined: str) -> str:
     try:
-        raw = base64.b64decode(combined) if isinstance(combined, str) else combined
-    except Exception:
+        raw = base64.b64decode(combined, validate=True) if isinstance(combined, str) else combined
+    except (ValueError, binascii.Error):
         raw = combined.encode("utf-8") if isinstance(combined, str) else combined
     return sha3_256_hex(raw)
 
@@ -93,7 +113,7 @@ def _fingerprint(combined: str) -> str:
 def _get_activation_status(study_id: int, session: Session) -> dict:
     study = session.get(Study, study_id)
     if not study:
-        raise HTTPException(status_code=404, detail="Study nicht gefunden")
+        raise HTTPException(status_code=404, detail="Study not found")
     sp = session.exec(select(StudyProtocol).where(StudyProtocol.study_id == study_id)).first()
     participants = list(session.exec(select(StudyParticipant).where(StudyParticipant.study_id == study_id)))
     schema_submissions = list(session.exec(select(SchemaSubmission).where(SchemaSubmission.study_id == study_id)))
@@ -108,7 +128,7 @@ def _get_activation_status(study_id: int, session: Session) -> dict:
     n_keys = sum(1 for p in participants if p.public_key_share)
     protocol_finalized = sp is not None and sp.status == "finalized"
     all_schemas = len(schema_submissions) >= len(participants) and n_compatible == len(participants)
-    emails_syn = {s.institution_email for s in synthetic}
+    emails_syn = {s.institution_email for s in synthetic if _dry_run_valid(s)}
     emails_part = {p.institution_email for p in participants}
     all_dry_run = emails_part <= emails_syn and len(participants) > 0
     all_keys = len(participants) >= study.threshold_n and n_keys >= study.threshold_n
@@ -138,11 +158,10 @@ def studies_list(participant_email: str = "", user: AuthUser = Depends(require_u
         study_ids = list({p.study_id for p in participants})
         if not study_ids:
             return []
-        studies = [s for s in (session.get(Study, sid) for sid in study_ids) if s is not None]
+        studies = list(session.exec(select(Study).where(col(Study.id).in_(study_ids))))
         if not studies:
             return []
         ids = [s.id for s in studies if s.id is not None]
-        from sqlalchemy import func
         part_counts = {r[0]: r[1] for r in session.exec(
             select(StudyParticipant.study_id, func.count(col(StudyParticipant.id)))
             .where(col(StudyParticipant.study_id).in_(ids))
@@ -180,7 +199,7 @@ def studies_get(study_id: int, user: AuthUser = Depends(require_user)):
     with Session(engine) as session:
         study = session.get(Study, study_id)
         if not study:
-            raise HTTPException(status_code=404, detail="Study nicht gefunden")
+            raise HTTPException(status_code=404, detail="Study not found")
         _require_participant(session, study_id, user.email)
         try:
             protocol = json.loads(study.protocol or "{}")
@@ -255,12 +274,17 @@ def studies_protocol_create(study_id: int, body: ProtocolCreate, user: AuthUser 
     with Session(engine) as session:
         study = session.get(Study, study_id)
         if not study:
-            raise HTTPException(status_code=404, detail="Study nicht gefunden")
+            raise HTTPException(status_code=404, detail="Study not found")
         if study.created_by != user.email:
-            raise HTTPException(status_code=403, detail="Nur der Study-Creator darf das Protocol anlegen")
+            raise HTTPException(status_code=403, detail="Only the study creator can create the protocol")
         existing = session.exec(select(StudyProtocol).where(StudyProtocol.study_id == study_id)).first()
         if existing:
-            raise HTTPException(status_code=400, detail="Protocol existiert bereits für diese Study")
+            raise HTTPException(status_code=400, detail="A protocol already exists for this study")
+        if body.missing_value_strategy != "exclude":
+            raise HTTPException(
+                status_code=400,
+                detail="missing_value_strategy must be 'exclude'. Other strategies are not implemented.",
+            )
         required_columns = [
             c.model_dump() if hasattr(c, "model_dump") else dict(c)
             for c in body.required_columns
@@ -313,12 +337,12 @@ def studies_protocol_finalize(
     with Session(engine) as session:
         study = session.get(Study, study_id)
         if not study:
-            raise HTTPException(status_code=404, detail="Study nicht gefunden")
+            raise HTTPException(status_code=404, detail="Study not found")
         if study.created_by != user.email:
-            raise HTTPException(status_code=403, detail="Nur der Study-Creator darf finalisieren")
+            raise HTTPException(status_code=403, detail="Only the study creator can finalize the protocol")
         sp = session.exec(select(StudyProtocol).where(StudyProtocol.study_id == study_id)).first()
         if not sp:
-            raise HTTPException(status_code=404, detail="Kein Protocol vorhanden. Zuerst protocol/create aufrufen.")
+            raise HTTPException(status_code=404, detail="No protocol yet. Call protocol/create first.")
         if sp.status == "finalized":
             return {"status": "finalized", "protocol_hash": sp.protocol_hash}
         sp.status = "finalized"
@@ -336,9 +360,9 @@ def studies_join(request: Request, study_id: int, body: StudyJoin, user: AuthUse
     with Session(engine) as session:
         study = session.get(Study, study_id)
         if not study:
-            raise HTTPException(status_code=404, detail="Study nicht gefunden")
+            raise HTTPException(status_code=404, detail="Study not found")
         if study.status == "active":
-            raise HTTPException(status_code=400, detail="Study ist bereits aktiv")
+            raise HTTPException(status_code=400, detail="Study is already active")
         if not study.invite_code or body.invite_code.strip() != study.invite_code:
             raise HTTPException(status_code=403, detail="Invalid or missing invite_code")
         commitment = (body.key_commitment or "").strip().lower()
@@ -346,10 +370,10 @@ def studies_join(request: Request, study_id: int, body: StudyJoin, user: AuthUse
             raise HTTPException(status_code=400, detail="key_commitment must be SHA3-256 hex of the local secret context")
         sp = session.exec(select(StudyProtocol).where(StudyProtocol.study_id == study_id)).first()
         if sp and sp.status != "finalized":
-            raise HTTPException(status_code=400, detail="Study kann erst Teilnehmer aufnehmen, wenn das Protocol finalisiert ist. Creator muss protocol/finalize aufrufen.")
+            raise HTTPException(status_code=400, detail="Participants can join only after the protocol is finalized.")
         participants = list(session.exec(select(StudyParticipant).where(StudyParticipant.study_id == study_id)))
         if any(p.institution_email == user.email for p in participants):
-            raise HTTPException(status_code=400, detail="Institution bereits Teilnehmer")
+            raise HTTPException(status_code=400, detail="This institution is already a participant")
         part = StudyParticipant(
             study_id=study_id,
             institution_name=body.institution_name,
@@ -387,7 +411,7 @@ def studies_join(request: Request, study_id: int, body: StudyJoin, user: AuthUse
             "study_id": study_id,
             "status": study.status,
             "combined_public_key": study.combined_public_key if study.status == "active" else None,
-            "message": "Bei Schema-Protocol: Aktivierung über POST /studies/{id}/activate." if sp else None,
+            "message": "When a schema protocol exists, activate with POST /studies/{id}/activate." if sp else None,
         }
 
 
@@ -397,7 +421,7 @@ def studies_public_key(study_id: int, user: AuthUser = Depends(require_user)):
     with Session(engine) as session:
         study = session.get(Study, study_id)
         if not study:
-            raise HTTPException(status_code=404, detail="Study nicht gefunden")
+            raise HTTPException(status_code=404, detail="Study not found")
         _require_participant(session, study_id, user.email)
         datasets = list(session.exec(select(StudyDataset).where(StudyDataset.study_id == study_id)))
         return {
@@ -417,11 +441,11 @@ def studies_schema_submit(study_id: int, body: SchemaSubmit, user: AuthUser = De
     with Session(engine) as session:
         study = session.get(Study, study_id)
         if not study:
-            raise HTTPException(status_code=404, detail="Study nicht gefunden")
+            raise HTTPException(status_code=404, detail="Study not found")
         _require_participant(session, study_id, user.email)
         sp = session.exec(select(StudyProtocol).where(StudyProtocol.study_id == study_id)).first()
         if not sp or sp.status != "finalized":
-            raise HTTPException(status_code=400, detail="Protocol muss finalisiert sein")
+            raise HTTPException(status_code=400, detail="Protocol must be finalized")
         try:
             required_columns = json.loads(sp.required_columns or "[]")
         except (json.JSONDecodeError, TypeError):
@@ -471,39 +495,63 @@ def studies_synthetic_upload(
     with Session(engine) as session:
         study = session.get(Study, study_id)
         if not study:
-            raise HTTPException(status_code=404, detail="Study nicht gefunden")
+            raise HTTPException(status_code=404, detail="Study not found")
         _require_participant(session, study_id, user.email)
         sp = session.exec(select(StudyProtocol).where(StudyProtocol.study_id == study_id)).first()
         if not sp or sp.status != "finalized":
-            raise HTTPException(status_code=400, detail="Protocol muss finalisiert sein")
+            raise HTTPException(status_code=400, detail="Protocol must be finalized")
         content = file.file.read(MAX_UPLOAD_BYTES + 1)
         file.file.close()
         if len(content) > MAX_UPLOAD_BYTES:
             raise HTTPException(status_code=413, detail=f"File too large (max {MAX_UPLOAD_MB} MB)")
+        if (sp.missing_value_strategy or "exclude") != "exclude":
+            raise HTTPException(
+                status_code=400,
+                detail="Only missing_value_strategy 'exclude' is supported",
+            )
         try:
             required_columns = json.loads(sp.required_columns or "[]")
         except (json.JSONDecodeError, TypeError):
             required_columns = []
         schema_valid = True
         issues: list[str] = []
+        required_names = [
+            str(c.get("name")) for c in required_columns if isinstance(c, dict) and c.get("name")
+        ]
         try:
             reader = csv.DictReader(io.StringIO(content.decode("utf-8")))
-            rows = list(reader)
-            if len(rows) < sp.minimum_rows:
+            fieldnames = list(reader.fieldnames or [])
+            complete_rows = 0
+            for row in reader:
+                if any(not str(row.get(name) or "").strip() for name in required_names):
+                    continue
+                complete_rows += 1
+            if complete_rows < sp.minimum_rows:
                 schema_valid = False
-                issues.append(f"Zeilen: {len(rows)}, Minimum: {sp.minimum_rows}")
-            col_names = list(rows[0].keys()) if rows else []
+                issues.append(
+                    f"Rows after excluding missing values: {complete_rows}, minimum: {sp.minimum_rows}"
+                )
             for c in required_columns:
-                name = c.get("name", "") if isinstance(c, dict) else ""
-                if name and name not in col_names and name not in (c.get("aliases") or []):
-                    aliases = c.get("aliases") or []
-                    if not any(a in col_names for a in aliases):
-                        schema_valid = False
-                        issues.append(f"Fehlende Spalte: {name}")
-        except Exception as e:
+                if not isinstance(c, dict):
+                    continue
+                name = str(c.get("name") or "")
+                aliases = c.get("aliases") or []
+                if name and name not in fieldnames and not any(a in fieldnames for a in aliases):
+                    schema_valid = False
+                    issues.append(f"Missing column: {name}")
+        except UnicodeDecodeError:
             schema_valid = False
-            # Report the kind of failure, not the exception text (it can echo file content).
-            issues.append(f"CSV konnte nicht gelesen werden ({type(e).__name__})")
+            issues.append("CSV could not be read (UnicodeDecodeError)")
+        except csv.Error:
+            schema_valid = False
+            issues.append("CSV could not be read (csv.Error)")
+        if not schema_valid:
+            write_audit_log(
+                session, study_id, "dry_run_rejected", user.email,
+                {"schema_valid": False, "issues": issues},
+            )
+            session.commit()
+            return {"schema_valid": False, "issues": issues, "algorithms_tested": [], "sample_results": {}}
         study_dir = STUDIES_UPLOADS_DIR / str(study_id)
         study_dir.mkdir(parents=True, exist_ok=True)
         path = study_dir / f"synthetic_{uuid.uuid4().hex}.csv"
@@ -512,12 +560,12 @@ def studies_synthetic_upload(
             study_id=study_id,
             institution_email=user.email,
             file_path=str(path),
-            validation_result=json.dumps({"schema_valid": schema_valid, "issues": issues, "algorithms_tested": []}),
+            validation_result=json.dumps({"schema_valid": True, "issues": [], "algorithms_tested": []}),
         )
         session.add(syn)
-        write_audit_log(session, study_id, "dry_run_completed", user.email, {"schema_valid": schema_valid})
+        write_audit_log(session, study_id, "dry_run_completed", user.email, {"schema_valid": True})
         session.commit()
-        return {"schema_valid": schema_valid, "issues": issues, "algorithms_tested": [], "sample_results": {}}
+        return {"schema_valid": True, "issues": [], "algorithms_tested": [], "sample_results": {}}
 
 
 @router.get("/{study_id}/activation_status")
@@ -534,14 +582,14 @@ def studies_activate(study_id: int, actor_email: str = "", user: AuthUser = Depe
     with Session(engine) as session:
         study = session.get(Study, study_id)
         if not study:
-            raise HTTPException(status_code=404, detail="Study nicht gefunden")
+            raise HTTPException(status_code=404, detail="Study not found")
         if study.created_by != user.email:
-            raise HTTPException(status_code=403, detail="Nur der Study-Creator darf aktivieren")
+            raise HTTPException(status_code=403, detail="Only the study creator can activate the study")
         if study.status == "active":
-            return {"status": "active", "message": "Bereits aktiv"}
+            return {"status": "active", "message": "Already active"}
         status = _get_activation_status(study_id, session)
         if not status["can_activate"]:
-            return {"activated": False, "message": "Preconditions nicht erfüllt", "conditions": status["conditions"]}
+            return {"activated": False, "message": "Preconditions are not met", "conditions": status["conditions"]}
         sp = session.exec(select(StudyProtocol).where(StudyProtocol.study_id == study_id)).first()
         participants = list(session.exec(select(StudyParticipant).where(StudyParticipant.study_id == study_id)))
         schema_submissions = list(session.exec(select(SchemaSubmission).where(SchemaSubmission.study_id == study_id)))
@@ -583,10 +631,10 @@ def studies_upload_dataset(
     with Session(engine) as session:
         study = session.get(Study, study_id)
         if not study:
-            raise HTTPException(status_code=404, detail="Study nicht gefunden")
+            raise HTTPException(status_code=404, detail="Study not found")
         _require_participant(session, study_id, user.email)
         if study.status != "active":
-            raise HTTPException(status_code=400, detail="Study muss aktiv sein zum Upload")
+            raise HTTPException(status_code=400, detail="Study must be active before upload")
         file_bytes = file.file.read(MAX_UPLOAD_BYTES + 1)
         if len(file_bytes) > MAX_UPLOAD_BYTES:
             raise HTTPException(status_code=413, detail=f"File too large (max {MAX_UPLOAD_MB} MB)")
@@ -630,20 +678,25 @@ def studies_request_computation(
     study_id: int, body: StudyRequestComputation, user: AuthUser = Depends(require_user)
 ):
     assert_actor(user, body.requester_email)
+    if body.parameters:
+        raise HTTPException(
+            status_code=400,
+            detail="parameters are not used by current algorithms",
+        )
     with Session(engine) as session:
         study = session.get(Study, study_id)
         if not study:
-            raise HTTPException(status_code=404, detail="Study nicht gefunden")
+            raise HTTPException(status_code=404, detail="Study not found")
         _require_participant(session, study_id, user.email)
         if study.status != "active":
-            raise HTTPException(status_code=400, detail="Study muss aktiv sein")
+            raise HTTPException(status_code=400, detail="Study must be active")
         try:
             protocol = json.loads(study.protocol or "{}")
             allowed = protocol.get("allowed_algorithms", [])
         except (json.JSONDecodeError, TypeError):
             allowed = []
         if allowed and body.algorithm not in allowed:
-            raise HTTPException(status_code=400, detail=f"Algorithmus {body.algorithm} nicht erlaubt")
+            raise HTTPException(status_code=400, detail=f"Algorithm {body.algorithm} is not allowed by this study")
         if body.algorithm not in ALGORITHM_REGISTRY:
             raise HTTPException(status_code=400, detail="Algorithm not in approved registry")
         job = Job(
@@ -677,21 +730,21 @@ def studies_job_approve(
         study = session.get(Study, study_id)
         job = session.get(Job, job_id)
         if not study or not job or job.study_id != study_id:
-            raise HTTPException(status_code=404, detail="Study oder Job nicht gefunden")
+            raise HTTPException(status_code=404, detail="Study or job not found")
         if job.status != "pending_approval":
-            raise HTTPException(status_code=400, detail=f"Job hat status {job.status}")
-        participant = _require_participant(session, study_id, user.email)
+            raise HTTPException(status_code=400, detail=f"Job status is {job.status}")
+        _require_participant(session, study_id, user.email)
         existing = session.exec(
             select(JobApproval).where(JobApproval.job_id == job_id, JobApproval.institution_email == user.email)
         ).first()
-        if existing:
-            raise HTTPException(status_code=400, detail="Bereits genehmigt")
-        session.add(JobApproval(job_id=job_id, institution_email=user.email))
-        participant.has_approved_result = True
-        session.add(participant)
-        session.commit()
+        if not existing:
+            session.add(JobApproval(job_id=job_id, institution_email=user.email))
+            session.flush()
         approvals = list(session.exec(select(JobApproval).where(JobApproval.job_id == job_id)))
         if len(approvals) < study.threshold_t:
+            if existing:
+                raise HTTPException(status_code=400, detail="Already approved")
+            session.commit()
             return {
                 "job_id": job_id,
                 "status": "pending_approval",
@@ -700,10 +753,10 @@ def studies_job_approve(
             }
         datasets = list(session.exec(select(StudyDataset).where(StudyDataset.study_id == study_id)))
         if not datasets:
-            raise HTTPException(status_code=400, detail="Keine Datensätze in der Study")
+            raise HTTPException(status_code=400, detail="This study has no datasets")
         missing = [d.file_path for d in datasets if not Path(d.file_path).exists()]
         if missing:
-            raise HTTPException(status_code=404, detail="Dataset-Datei nicht gefunden")
+            raise HTTPException(status_code=404, detail="Dataset file not found")
         algorithm = job.algorithm or "mean"
         if algorithm not in ALGORITHM_REGISTRY:
             raise HTTPException(status_code=400, detail="Algorithm not in approved registry")
@@ -715,26 +768,54 @@ def studies_job_approve(
             params = json.loads(job.parameters or "{}")
         except (json.JSONDecodeError, TypeError):
             params = {}
+        if params:
+            raise HTTPException(status_code=400, detail="parameters are not used by current algorithms")
         paths = [d.file_path for d in datasets]
-        try:
-            result_obj = run_he(run_on_datasets, paths, algorithm, sel_cols, params)
-        except BundleError as e:
-            raise HTTPException(status_code=400, detail=str(e)) from e
-        except ComputeBusyError as e:
-            raise HTTPException(status_code=503, detail="Computation queue is full; retry later") from e
-        except ComputeTimeoutError as e:
-            raise HTTPException(status_code=504, detail="Computation timed out") from e
-        except ValueError as e:
-            # The message can carry internals of the computation; keep it in the log.
-            _log.warning("HE computation rejected input for study job %s: %s", job_id, e)
-            raise HTTPException(
-                status_code=400, detail="Invalid input for the selected algorithm or columns."
-            ) from e
-        except Exception:
-            _log.exception("HE computation failed for study job %s", job_id)
-            raise HTTPException(status_code=500, detail="Computation failed. Check algorithm and columns.")
-        result_json_str = json.dumps(result_obj)
-        result_commitment = sha3_256_hex(result_json_str.encode("utf-8"))
+        claimed = cast(
+            CursorResult[Any],
+            session.execute(
+                text(
+                    "UPDATE jobs SET status = 'computing' "
+                    "WHERE id = :id AND status = 'pending_approval'"
+                ),
+                {"id": job_id},
+            ),
+        )
+        if claimed.rowcount != 1:
+            session.commit()
+            with Session(engine) as fresh:
+                current = fresh.get(Job, job_id)
+            status = current.status if current else "unknown"
+            payload: dict[str, Any] = {"job_id": job_id, "status": status}
+            if status in ("awaiting_decryption", "completed"):
+                payload["encrypted"] = True
+            return payload
+        session.commit()
+
+    def _fail_he(status_code: int, detail: str, exc: BaseException) -> NoReturn:
+        _release_compute_claim(job_id)
+        raise HTTPException(status_code=status_code, detail=detail) from exc
+
+    try:
+        result_obj = run_he(run_on_datasets, paths, algorithm, sel_cols, None)
+    except BundleError as e:
+        _fail_he(400, str(e), e)
+    except ComputeBusyError as e:
+        _fail_he(503, "Computation queue is full; retry later", e)
+    except ComputeTimeoutError as e:
+        _fail_he(504, "Computation timed out", e)
+    except ValueError as e:
+        _log.warning("HE computation rejected input for study job %s: %s", job_id, e)
+        _fail_he(400, "Invalid input for the selected algorithm or columns.", e)
+    except Exception as e:
+        _log.exception("HE computation failed for study job %s", job_id)
+        _fail_he(500, "Computation failed. Check algorithm and columns.", e)
+    result_json_str = json.dumps(result_obj)
+    result_commitment = sha3_256_hex(result_json_str.encode("utf-8"))
+    with Session(engine) as session:
+        job = session.get(Job, job_id)
+        if not job:
+            raise HTTPException(status_code=404, detail="Study or job not found")
         job.result_json = result_json_str
         job.result_commitment = result_commitment
         job.result = None
@@ -745,12 +826,12 @@ def studies_job_approve(
             {"job_id": job_id, "algorithm": algorithm, "result_commitment": result_commitment, "encrypted": True},
         )
         session.commit()
-        return {
-            "job_id": job_id,
-            "status": "awaiting_decryption",
-            "result_commitment": result_commitment,
-            "encrypted": True,
-        }
+    return {
+        "job_id": job_id,
+        "status": "awaiting_decryption",
+        "result_commitment": result_commitment,
+        "encrypted": True,
+    }
 
 
 @router.post("/{study_id}/jobs/{job_id}/submit_decryption_share")
@@ -763,9 +844,9 @@ def studies_job_submit_decryption_share(
         study = session.get(Study, study_id)
         job = session.get(Job, job_id)
         if not study or not job or job.study_id != study_id:
-            raise HTTPException(status_code=404, detail="Study oder Job nicht gefunden")
+            raise HTTPException(status_code=404, detail="Study or job not found")
         if job.status != "awaiting_decryption":
-            raise HTTPException(status_code=400, detail=f"Job hat status {job.status}")
+            raise HTTPException(status_code=400, detail=f"Job status is {job.status}")
         participant = _require_participant(session, study_id, user.email)
         existing = session.exec(
             select(JobDecryptionShare).where(
@@ -774,7 +855,7 @@ def studies_job_submit_decryption_share(
             )
         ).first()
         if existing:
-            raise HTTPException(status_code=400, detail="Decryption Share bereits eingereicht")
+            raise HTTPException(status_code=400, detail="Release share already submitted")
         if not is_key_commitment(participant.key_commitment):
             raise HTTPException(status_code=400, detail="Participant has no key_commitment; re-join is required")
         expected = expected_release_share(job_id, user.email, participant.key_commitment)
@@ -810,7 +891,7 @@ def studies_audit_trail(study_id: int, user: AuthUser = Depends(require_user)):
     with Session(engine) as session:
         study = session.get(Study, study_id)
         if not study:
-            raise HTTPException(status_code=404, detail="Study nicht gefunden")
+            raise HTTPException(status_code=404, detail="Study not found")
         _require_participant(session, study_id, user.email)
         entries = list(session.exec(select(AuditLog).where(AuditLog.study_id == study_id).order_by(col(AuditLog.id))))
         return [
@@ -832,12 +913,24 @@ def studies_protocol(study_id: int, user: AuthUser = Depends(require_user)):
     with Session(engine) as session:
         study = session.get(Study, study_id)
         if not study:
-            raise HTTPException(status_code=404, detail="Study nicht gefunden")
+            raise HTTPException(status_code=404, detail="Study not found")
         _require_participant(session, study_id, user.email)
         participants = list(session.exec(select(StudyParticipant).where(StudyParticipant.study_id == study_id)))
         datasets = list(session.exec(select(StudyDataset).where(StudyDataset.study_id == study_id)))
         jobs = list(session.exec(select(Job).where(Job.study_id == study_id)))
-        audit_entries = list(session.exec(select(AuditLog).where(AuditLog.study_id == study_id).order_by(col(AuditLog.id))))
+        audit_count = session.exec(
+            select(func.count(col(AuditLog.id))).where(AuditLog.study_id == study_id)
+        ).one()
+        last_entry = session.exec(
+            select(AuditLog.entry_hash)
+            .where(AuditLog.study_id == study_id)
+            .order_by(col(AuditLog.id).desc())
+            .limit(1)
+        ).first()
+        if isinstance(last_entry, tuple):
+            last_entry = last_entry[0]
+        if isinstance(audit_count, tuple):
+            audit_count = audit_count[0]
         try:
             protocol_data = json.loads(study.protocol or "{}")
         except (json.JSONDecodeError, TypeError):
@@ -910,7 +1003,7 @@ def studies_protocol(study_id: int, user: AuthUser = Depends(require_user)):
                 for j in jobs
             ],
             "audit_summary": {
-                "total_entries": len(audit_entries),
-                "last_entry_hash": audit_entries[-1].entry_hash if audit_entries else None,
+                "total_entries": int(audit_count or 0),
+                "last_entry_hash": last_entry,
             },
         }

@@ -12,8 +12,8 @@ from typing import Any
 from urllib.error import HTTPError, URLError
 
 from .audit import write_local_audit
-from .crypto import _secret_key_path, _sha3, encrypt_csv_with_public_context, load_secret_key
-from .exceptions import APIError, CryptoError
+from .crypto import _secret_key_path, _sha3, encrypt_csv_with_public_context, load_secret_key, local_state_path
+from .exceptions import APIError, CryptoError, SchemaError
 from .http import api_get, api_post
 from .schema import analyze_csv_columns
 
@@ -21,14 +21,14 @@ from .schema import analyze_csv_columns
 def analyze_local_schema(csv_path: str) -> dict[str, Any]:
     try:
         return analyze_csv_columns(csv_path)
-    except Exception as e:
+    except SchemaError as e:
         return {"columns": [], "error": str(e)}
 
 
 def verify_study_public_key(study_id: str, api_base_url: str, email: str = "") -> dict[str, Any]:
     data = api_get(api_base_url, f"/studies/{study_id}/public_key", email=email)
     if not isinstance(data, dict):
-        raise APIError("Ungültige public_key-Antwort")
+        raise APIError("Invalid public_key response")
     combined_b64 = data.get("combined_public_key") or ""
     server_fp = data.get("public_key_fingerprint") or ""
     participants = data.get("upload_commitments", [])
@@ -38,7 +38,7 @@ def verify_study_public_key(study_id: str, api_base_url: str, email: str = "") -
             "fingerprint": "",
             "participants": participants,
             "key_model": data.get("key_model"),
-            "error": "Kein Public Key auf dem Server (Study evtl. noch nicht aktiv).",
+            "error": "No public key on the server. The study may not be active yet.",
         }
     raw = base64.b64decode(combined_b64)
     local_fp = _sha3(raw)
@@ -47,6 +47,7 @@ def verify_study_public_key(study_id: str, api_base_url: str, email: str = "") -
         "fingerprint": local_fp,
         "participants": participants,
         "key_model": data.get("key_model"),
+        "combined_public_key": combined_b64,
     }
 
 
@@ -58,7 +59,7 @@ def run_dry_run(
 ) -> dict[str, Any]:
     path = Path(csv_path)
     if not path.exists():
-        return {"schema_valid": False, "issues": ["Datei nicht gefunden"], "algorithms_tested": []}
+        return {"schema_valid": False, "issues": ["File not found"], "algorithms_tested": []}
     try:
         resp = api_post(
             api_base_url,
@@ -68,8 +69,8 @@ def run_dry_run(
             file_field="file",
             email=institution_email,
         )
-    except Exception as e:
-        return {"schema_valid": False, "issues": [str(e)], "algorithms_tested": []}
+    except (APIError, HTTPError, URLError, OSError) as e:
+        return {"schema_valid": False, "issues": [type(e).__name__], "algorithms_tested": []}
     write_local_audit(
         institution_email,
         "dry_run_completed",
@@ -86,20 +87,17 @@ def encrypt_and_upload(
 ) -> dict[str, Any]:
     csv_file = Path(csv_path)
     if not csv_file.exists():
-        return {"commitment_hash": "", "verified": False, "columns_encrypted": [], "error": "CSV-Datei nicht gefunden."}
+        return {"commitment_hash": "", "verified": False, "columns_encrypted": [], "error": "CSV file not found."}
     out = verify_study_public_key(study_id, api_base_url, email=institution_email)
     if not out.get("verified"):
         return {
             "commitment_hash": "",
             "verified": False,
             "columns_encrypted": [],
-            "error": out.get("error") or "Study Public Key konnte nicht verifiziert werden.",
+            "error": out.get("error") or "Study public key could not be verified.",
         }
     fingerprint = out["fingerprint"]
-    pk = api_get(api_base_url, f"/studies/{study_id}/public_key", email=institution_email)
-    if not isinstance(pk, dict):
-        return {"commitment_hash": "", "verified": False, "columns_encrypted": [], "error": "Public Key ungültig."}
-    combined_b64 = pk.get("combined_public_key") or ""
+    combined_b64 = out.get("combined_public_key") or ""
     ctx_bytes = base64.b64decode(combined_b64)
     try:
         blob, numeric_columns, _n = encrypt_csv_with_public_context(csv_file, ctx_bytes)
@@ -107,7 +105,7 @@ def encrypt_and_upload(
         return {"commitment_hash": "", "verified": False, "columns_encrypted": [], "error": str(e)}
     ts_str = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
     commitment_hash = _sha3(blob, fingerprint, ts_str, institution_email)
-    commit_log_path = Path(f"{study_id}_commitments.log")
+    commit_log_path = local_state_path("commitments", f"{study_id}.log")
     with open(commit_log_path, "a", encoding="utf-8") as f:
         f.write(json.dumps({
             "timestamp": ts_str,
@@ -115,7 +113,7 @@ def encrypt_and_upload(
             "dataset": csv_file.name,
             "institution_email": institution_email,
         }) + "\n")
-    tmp_file = Path(f"upload_{study_id}_{os.getpid()}.bin")
+    tmp_file = local_state_path("tmp", f"upload_{study_id}_{os.getpid()}.bin")
     tmp_file.write_bytes(blob)
     try:
         resp = api_post(
@@ -165,17 +163,24 @@ def compute_decryption_share(
         return {
             "share_submitted": False,
             "job_id": job_id,
-            "error": "Lokaler Secret Key nicht gefunden. Zuerst generate-key ausführen.",
+            "error": "Local secret key not found. Run generate-key first.",
         }
     if password is None:
         password = getpass.getpass("Passwort für den Secret Key: ")
+    key_errors: tuple[type[BaseException], ...] = (CryptoError, FileNotFoundError, ValueError)
+    try:
+        from cryptography.fernet import InvalidToken
+
+        key_errors = key_errors + (InvalidToken,)
+    except ImportError:
+        pass
     try:
         secret_ctx = load_secret_key(institution_email, password)
-    except Exception:
+    except key_errors:
         return {
             "share_submitted": False,
             "job_id": job_id,
-            "error": "Entschlüsselung des Secret Keys fehlgeschlagen (falsches Passwort?).",
+            "error": "Could not decrypt the local secret key (wrong password?).",
         }
     commitment = _sha3(secret_ctx)
     decryption_share = _sha3(f"{int(job_id)}|{institution_email.strip().lower()}|{commitment}")
@@ -253,10 +258,7 @@ def generate_study_report(study_id: str, api_base_url: str, institution_email: s
 
 
 def finalize_encrypted_result(secret_context_bytes: bytes, result: dict[str, Any]) -> dict[str, Any]:
-    """Decrypt encrypted sufficient statistics locally. Uses backend algorithms if present."""
-    backend = Path(__file__).resolve().parents[2] / "backend"
-    if str(backend) not in __import__("sys").path:
-        __import__("sys").path.insert(0, str(backend))
-    from algorithms import finalize_encrypted_result as _finalize
+    """Decrypt encrypted sufficient statistics locally."""
+    from .finalize import finalize_encrypted_result as _finalize
 
     return _finalize(secret_context_bytes, result)

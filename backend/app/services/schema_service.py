@@ -24,10 +24,7 @@ def check_schema_compatibility(
     local_schema: dict,
     proposed_mapping: dict,
 ) -> dict:
-    """
-    Prüft ob das vorgeschlagene Mapping alle required columns abdeckt und Typen/Ranges passen.
-    Gibt {compatible: bool, approved_mappings: [], issues: [], warnings: []} zurück.
-    """
+    """Check that the mapping covers required columns and that types and ranges fit."""
     issues: list[str] = []
     warnings: list[str] = []
     approved_mappings: list[dict] = []
@@ -68,7 +65,10 @@ def check_schema_compatibility(
         )
         if not type_ok:
             issues.append(f"Column '{canonical}': type mismatch (protocol: {data_type}, local: {local_type}).")
-        sample_range = local_col.get("sample_range") if isinstance(local_col.get("sample_range"), list) else None
+        raw_range = local_col.get("sample_range")
+        if not isinstance(raw_range, list):
+            raw_range = local_col.get("range")
+        sample_range = raw_range if isinstance(raw_range, list) else None
         if sample_range and valid_min is not None and len(sample_range) >= 1 and sample_range[0] is not None:
             if sample_range[0] < valid_min:
                 issues.append(f"Column '{canonical}': sample min {sample_range[0]} below protocol min {valid_min}.")
@@ -76,7 +76,7 @@ def check_schema_compatibility(
             if sample_range[1] > valid_max:
                 issues.append(f"Column '{canonical}': sample max {sample_range[1]} above protocol max {valid_max}.")
     for local_name, canonical in proposed_mapping.items():
-        if canonical not in canonical_names and canonical not in [c.get("name") for c in required_columns]:
+        if canonical not in canonical_names:
             warnings.append(f"Mapping {local_name} -> {canonical}: '{canonical}' not in protocol.")
     compatible = len(issues) == 0
     return {

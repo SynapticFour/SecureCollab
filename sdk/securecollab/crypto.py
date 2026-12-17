@@ -6,7 +6,6 @@ import base64
 import csv
 import hashlib
 import os
-from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
@@ -40,9 +39,32 @@ def _sha3(*parts: bytes | str) -> str:
     return h.hexdigest()
 
 
+def state_root() -> Path:
+    """Directory for local keys, audit logs, and commitment logs."""
+    override = os.environ.get("SECURECOLLAB_STATE_DIR", "").strip()
+    path = Path(override) if override else Path.home() / ".securecollab"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def local_state_path(*parts: str) -> Path:
+    """Path under the state directory, not the process working directory."""
+    path = state_root().joinpath(*parts)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def secret_key_dir() -> Path:
+    """Directory for Fernet-wrapped secret contexts. Not the process working directory."""
+    override = os.environ.get("SECURECOLLAB_KEY_DIR", "").strip()
+    path = Path(override) if override else state_root() / "keys"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
 def _secret_key_path(institution_email: str) -> Path:
     safe = "".join(c if c.isalnum() or c in "._-" else "_" for c in institution_email)
-    return Path(f"{safe}_secret.key")
+    return secret_key_dir() / f"{safe}_secret.key"
 
 
 def generate_contexts() -> tuple[bytes, bytes]:
@@ -79,8 +101,9 @@ def save_secret_key(context_bytes: bytes, institution_email: str, password: str)
     path.write_bytes(FERNET_MAGIC + salt + encrypted_context)
     try:
         path.chmod(0o600)
-    except OSError:
-        pass
+    except OSError as e:
+        path.unlink(missing_ok=True)
+        raise CryptoError(f"Could not restrict secret key file permissions: {e}") from e
     return path
 
 
@@ -123,38 +146,72 @@ def generate_key_share(institution_email: str, password: str) -> dict[str, Any]:
     }
 
 
-def encrypt_csv_with_public_context(csv_path: Path, public_ctx_bytes: bytes) -> tuple[bytes, list[str], int]:
+def read_csv_for_encryption(
+    csv_path: Path, missing_value_strategy: str = "exclude"
+) -> tuple[list[str], dict[str, list[float]], int]:
+    """Numeric columns after applying the protocol missing-value strategy.
+
+    ``exclude`` drops a row when any numeric column is empty. A column that
+    contains a non-numeric value is not encrypted. Other strategies are refused.
+    """
+    if missing_value_strategy != "exclude":
+        raise CryptoError(
+            f"missing_value_strategy '{missing_value_strategy}' is not implemented; only 'exclude' is supported"
+        )
+    with open(csv_path, newline="", encoding="utf-8") as f:
+        reader = csv.DictReader(f)
+        keys = list(reader.fieldnames or [])
+        rows = list(reader)
+    if not keys or not rows:
+        raise CryptoError("CSV is empty")
+    numeric: list[str] = []
+    for key in keys:
+        values: list[float] = []
+        usable = False
+        for row in rows:
+            raw = row.get(key, "")
+            text = "" if raw is None else str(raw).strip()
+            if text == "":
+                continue
+            try:
+                values.append(float(text))
+            except (ValueError, TypeError):
+                usable = False
+                break
+        else:
+            usable = bool(values)
+        if usable:
+            numeric.append(key)
+    if not numeric:
+        raise CryptoError("No numeric columns")
+    kept: list[dict[str, float]] = []
+    for row in rows:
+        parsed: dict[str, float] = {}
+        skip = False
+        for key in numeric:
+            raw = row.get(key, "")
+            text = "" if raw is None else str(raw).strip()
+            if text == "":
+                skip = True
+                break
+            parsed[key] = float(text)
+        if not skip:
+            kept.append(parsed)
+    if not kept:
+        raise CryptoError("No rows left after excluding missing values")
+    columns = {key: [item[key] for item in kept] for key in numeric}
+    return numeric, columns, len(kept)
+
+
+def encrypt_csv_with_public_context(
+    csv_path: Path,
+    public_ctx_bytes: bytes,
+    missing_value_strategy: str = "exclude",
+) -> tuple[bytes, list[str], int]:
     """Encrypt numeric columns under a public CKKS context. Returns (bundle_bytes, columns, n)."""
     if ts is None:
         raise CryptoError("TenSEAL is not installed")
-    cols: dict[str, list[float]] = defaultdict(list)
-    dropped: set[str] = set()
-    keys: list[str] | None = None
-    n = 0
-    with open(csv_path, newline="", encoding="utf-8") as f:
-        reader = csv.DictReader(f)
-        for row in reader:
-            n += 1
-            if keys is None:
-                keys = list(row.keys())
-            for k in keys:
-                if k in dropped:
-                    continue
-                val = row.get(k, "")
-                if val is None or val == "":
-                    dropped.add(k)
-                    cols.pop(k, None)
-                    continue
-                try:
-                    cols[k].append(float(val))
-                except (ValueError, TypeError):
-                    dropped.add(k)
-                    cols.pop(k, None)
-    if not keys or n == 0:
-        raise CryptoError("CSV is empty")
-    numeric = [k for k in keys if k not in dropped]
-    if not numeric:
-        raise CryptoError("No numeric columns")
+    numeric, cols, n = read_csv_for_encryption(csv_path, missing_value_strategy)
     ctx = ts.context_from(public_ctx_bytes)
     vectors = {col: ts.ckks_vector(ctx, cols[col]).serialize() for col in numeric}
     blob = dump_bundle({

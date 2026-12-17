@@ -487,8 +487,8 @@ export default function StudyDashboardPage() {
             <h2 className="font-semibold text-slate-900">Protocol Report</h2>
             <div className="mt-4 rounded-lg bg-slate-100 p-4 text-sm text-slate-700">
               <p className="font-medium">This study used the cryptographic mechanisms described in the documentation; this is not a legal guarantee or compliance statement.</p>
-              <p className="mt-2">The platform operator had access to: encrypted data only, metadata, audit trail entries.</p>
-              <p className="mt-1">The platform operator could not access: raw patient data, private key shares, computation results before approval.</p>
+              <p className="mt-2">The server stores ciphertext, column names, institution emails, row counts, and the audit trail. It does not hold the creator secret key, so it cannot turn those ciphertexts into numbers.</p>
+              <p className="mt-1">There are no private key shares. Anyone who has the creator secret key and a copy of the ciphertext can decrypt it. This deployment is for synthetic or test data only.</p>
             </div>
             <section className="mt-6">
               <h3 className="font-medium text-slate-900">Study Parameters</h3>
