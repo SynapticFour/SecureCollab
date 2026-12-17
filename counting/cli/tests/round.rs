@@ -235,6 +235,15 @@ fn files_and_passphrases() {
     fs::write(&file, bytes).unwrap();
     assert!(place.fails(&format!("{status} @pass")).contains("damaged"));
 
+    // One id in 64 begins with "-". It must not be taken for an option.
+    let id = format!("-{}", "A".repeat(42));
+    fs::write(place.0.join("members"), "[]").unwrap();
+    place.ok(&format!("{CLOSE} --leave-out {id}"));
+    let unknown = place.fails(&format!("answer receipt --board @board {id}"));
+    assert!(unknown.contains("not on the board"), "{unknown}");
+    let other = place.fails(&format!("check --board @board --plan {id}"));
+    assert!(other.contains("there is no plan"), "{other}");
+
     // Rubbish on the board is named and ignored.
     fs::write(place.0.join("board/zzz.json"), "{}").unwrap();
     place.holder("b", "step");

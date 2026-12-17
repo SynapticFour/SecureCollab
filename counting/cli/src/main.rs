@@ -75,7 +75,7 @@ struct BoardArgs {
     #[arg(long)]
     board: PathBuf,
     /// Pick a plan if the folder has several
-    #[arg(long)]
+    #[arg(long, allow_hyphen_values = true)]
     plan: Option<String>,
 }
 
@@ -165,7 +165,7 @@ enum Organiser {
         #[arg(long)]
         members: PathBuf,
         /// Receipt of an upload that is not to be counted, for example replaced by a later one
-        #[arg(long)]
+        #[arg(long, allow_hyphen_values = true)]
         leave_out: Vec<String>,
     },
 }
@@ -192,6 +192,8 @@ enum AnswerCommand {
     Receipt {
         #[command(flatten)]
         board: BoardArgs,
+        // Ids are base64url and may begin with "-".
+        #[arg(allow_hyphen_values = true)]
         receipt: String,
     },
 }
