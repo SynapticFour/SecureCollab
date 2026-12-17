@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Audit trail integrity tests. Independent of running server."""
 import json
-import pytest
 
 from app.config import INITIAL_HASH
 from app.core.security import sha3_256_hex

@@ -50,3 +50,17 @@ jobs:
           python-version: "3.12"
       - run: pip install pytest cryptography click tenseal numpy
       - run: cd sdk && PYTHONPATH=. pytest tests/ -v --tb=short
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build and start the backend image, then run the demo
+        run: |
+          docker build -f backend/Dockerfile -t securecollab-backend:ci .
+          docker run -d --name api -p 8000:8000 securecollab-backend:ci
+          curl -sS --fail --retry 20 --retry-delay 1 --retry-all-errors http://localhost:8000/system/health
+          docker exec api python -m scripts.seed_demo
+          docker exec api python -m scripts.demo_flow
+      - if: failure()
+        run: docker logs api

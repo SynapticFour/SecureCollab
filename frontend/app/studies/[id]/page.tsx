@@ -102,7 +102,7 @@ export default function StudyDashboardPage() {
       await requestStudyComputation(studyId, {
         requester_email: email,
         algorithm: requestAlgo,
-        selected_columns: requestColumns,
+        selected_columns: requestColumns.map((c) => c.trim()).filter(Boolean),
       });
       load();
     } catch (e) {
@@ -238,7 +238,7 @@ export default function StudyDashboardPage() {
               </dl>
               {study.public_key_fingerprint && (
                 <div className="mt-4">
-                  <p className="text-sm font-medium text-slate-700">Combined Public Key Fingerprint</p>
+                  <p className="text-sm font-medium text-slate-700">Study Public Key Fingerprint</p>
                   <CommitmentHash hash={study.public_key_fingerprint} />
                 </div>
               )}
@@ -253,7 +253,7 @@ export default function StudyDashboardPage() {
           <div className="rounded-xl border border-slate-200 bg-white p-6">
             <h2 className="font-semibold text-slate-900">Participants</h2>
             <p className="mt-1 text-sm text-slate-600">
-              Each participant holds one key share locally. The platform has no access to any key shares.
+              Each participant holds a local key that authorizes results. Uploads are encrypted with the creator&apos;s key, and only the creator can decrypt. The server has no secret key.
             </p>
             <table className="mt-4 w-full text-left text-sm">
               <thead>
@@ -399,8 +399,19 @@ export default function StudyDashboardPage() {
                   </div>
                 )}
               </div>
+              <div className="mt-4">
+                <label className="block text-sm font-medium" htmlFor="request-columns">Columns (separated by commas)</label>
+                <input
+                  id="request-columns"
+                  type="text"
+                  value={requestColumns.join(",")}
+                  onChange={(e) => setRequestColumns(e.target.value.split(","))}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"
+                  placeholder="e.g. salary"
+                />
+              </div>
               <p className="mt-4 text-sm text-slate-600">
-                Your request will be logged in the audit trail. All {study.threshold_n} participants must approve before computation begins.
+                Your request will be logged in the audit trail. {study.threshold_t} of {study.threshold_n} participants must approve before computation begins, and {study.threshold_n} institutions must have uploaded data.
               </p>
               <button
                 type="button"
@@ -418,7 +429,7 @@ export default function StudyDashboardPage() {
               )}
               {pendingJobs.map((j) => (
                 <div key={j.id} className="mt-4 rounded-lg border border-slate-200 p-3">
-                  <p className="text-sm font-medium">Job #{j.id} – {j.algorithm}</p>
+                  <p className="text-sm font-medium">Job #{j.id} – {j.algorithm} ({j.selected_columns.join(", ")})</p>
                   <p className="text-xs text-slate-500">Requester: {j.requester_email}</p>
                   <button
                     type="button"

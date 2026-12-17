@@ -359,7 +359,7 @@ Die Ausgabe zeigt die erkannten Spalten und eine JSON-Liste für das `columns`-F
 
 ```bash
 .venv/bin/python compute.py descriptive_statistics '["blood_pressure_systolic"]' encrypted.bin result.json
-.venv/bin/python decrypt.py result.json
+.venv/bin/python decrypt.py result.json   # fragt nach dem Passwort
 ```
 
 **Algorithmen E2E-Test (optional)**
@@ -376,22 +376,23 @@ Unter http://localhost:3000/studies/new eine Study erstellen (Name, Threshold, e
 
 **Schritt 5 – Multi-Party mit SDK**
 
-- Key Share erzeugen:
-  `python sdk.py generate-key --email institution@hospital.com`
-- Study verifizieren:
-  `python sdk.py verify-study --study-id <ID> --url http://localhost:8000`
-- Nach Aktivierung der Study (genug Teilnehmer): Upload mit SDK
-  `python sdk.py upload --csv data.csv --study-id <ID> --email institution@hospital.com --url http://localhost:8000`
+```bash
+pip install ./sdk
+export SECURECOLLAB_API_URL=http://localhost:8000
+securecollab login --email a@test.com          # Konto vorher in der Web-UI anlegen
+securecollab generate-key --email a@test.com
+```
 
-Weitere Befehle: `decrypt-share`, `verify-audit`, `generate-report` (siehe `python sdk.py --help`).
+### Multi-Party Study mit zwei Test-Institutionen
 
-### Multi-Party Study mit zwei Test-Institutionen simulieren
+1. **Study erstellen** (Web-UI, als `a@test.com`): `threshold_n=2`, `threshold_t=2`.
+2. **Institution A:** `securecollab submit-key --study-id 1 --email a@test.com`. Alle Uploads werden mit diesem Schlüssel verschlüsselt.
+3. **Institution B:** `login` und `generate-key` wie oben, dann `securecollab join --study-id 1 --invite-code CODE --institution "B" --email b@test.com`. Ohne Schema-Protokoll ist die Study damit **active**.
+4. **Beide:** `securecollab upload --csv data.csv --study-id 1 --email ...`.
+5. Analyse in der Web-UI anfragen, Spalten angeben. Beide stimmen zu und geben das Ergebnis mit `securecollab decrypt-share --study-id 1 --job-id 1 --email ...` frei.
+6. **Institution A:** `securecollab finalize --job-id 1 --email a@test.com` entschlüsselt das Ergebnis. Nur A kann das.
 
-1. **Study erstellen** (Web-UI oder `POST /studies/create`): z. B. `threshold_n=2`, `threshold_t=2`, zwei erlaubte Algorithmen.
-2. **Institution A:** SDK `generate-key --email a@test.com`, Public Key Share manuell oder per Script an `POST /studies/{id}/join` senden (oder zweiten Teilnehmer simulieren).
-3. **Institution B:** Gleiches mit `b@test.com`, `join` mit eigenem Key Share.
-4. Sobald `threshold_n` Teilnehmer gejoint haben, wird die Study automatisch **active**.
-5. Beide können nun über die Web-UI oder das SDK Datasets hochladen, Analysen anfragen und Approvals/Decryption Shares abgeben.
+Denselben Ablauf mit fertigen Testdaten zeigen `python -m scripts.seed_demo` und `python -m scripts.demo_flow` im Verzeichnis `backend` (mit `PYTHONPATH=../sdk`).
 
 Die Web-UI unter `/studies/<id>` zeigt alle Tabs (Overview, Participants, Datasets, Analysis, Audit Trail, Protocol Report) und den kryptographischen Status.
 

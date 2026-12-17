@@ -187,7 +187,7 @@ export default function NewStudyPage() {
           <>
             <h2 className="text-lg font-semibold text-slate-900">Allowed Algorithms</h2>
             <p className="mt-2 text-sm text-slate-600">
-              Only these algorithms can ever be run on the data in this study. This is cryptographically enforced and recorded in the audit trail.
+              Only these algorithms can ever be run on the data in this study. The server enforces this and records every request in the audit trail. It is a rule of the software, not of the encryption.
             </p>
             <div className="mt-4 space-y-3">
               {ALGORITHMS.map((algo) => (
@@ -220,10 +220,10 @@ export default function NewStudyPage() {
                   {i < 3 && <span className="text-slate-400">→</span>}
                 </span>
               ))}
-              <span className="ml-2 text-sm font-medium text-slate-600">Combined Public Key</span>
+              <span className="ml-2 text-sm font-medium text-slate-600">Creator&apos;s Public Key</span>
             </div>
             <p className="mt-3 text-sm text-slate-600">
-              Each institution generates their own key share locally. The complete private key never exists anywhere—not even on our servers.
+              Each institution creates a key locally and uses it to authorize results. Uploads are encrypted with the public key of the study creator. The creator holds the only secret key, so the creator could read every upload. The server cannot.
             </p>
             <p className="mt-2 text-sm font-medium text-slate-700">Participant emails (share the Study ID with them after creation)</p>
             <div className="mt-3 space-y-2">
@@ -260,7 +260,7 @@ export default function NewStudyPage() {
           <>
             <h2 className="text-lg font-semibold text-slate-900">Review & Create</h2>
             <p className="mt-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
-              Once created, the allowed algorithms and participants cannot be changed. This ensures the integrity of your study protocol.
+              Once created, the allowed algorithms cannot be changed. This ensures the integrity of your study protocol.
             </p>
             <dl className="mt-4 space-y-2 text-sm">
               <div><dt className="font-medium text-slate-500">Name</dt><dd className="text-slate-900">{name || "—"}</dd></div>
@@ -298,6 +298,7 @@ export default function NewStudyPage() {
                 <div>
                   <h3 className="text-sm font-semibold text-slate-900">Next steps</h3>
                   <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-slate-700">
+                    <li>Give the study your public key: <code className="font-mono text-xs">securecollab submit-key --study-id {createdStudyId} --email {creatorEmail}</code></li>
                     <li>Open the study dashboard to finalize the protocol and see activation status.</li>
                     <li>Share the Study ID and the invitation text below with participating institutions.</li>
                     <li>Each institution should generate a key share with the SDK, submit schema &amp; dry-run, then you can activate the study and request analyses.</li>
@@ -320,18 +321,29 @@ Coordinator institution: ${institutionName || "Your institution"}
 
 What you need to do on your side (proof-of-concept workflow):
 
-1) Generate a key share locally (do NOT send any secret keys):
+1) Install the SDK from the repository (pip install ./sdk), then log in and create a key locally (never send the secret key):
 
-   python backend/sdk.py generate-key-share --email YOUR_INSTITUTION_EMAIL
+   export SECURECOLLAB_API_URL=https://THE-SERVER
+   securecollab login --email YOUR_INSTITUTION_EMAIL
+   securecollab generate-key --email YOUR_INSTITUTION_EMAIL
 
-2) Submit your schema and run a synthetic dry-run for this study:
+2) Join the study:
 
-   python backend/sdk.py negotiate-schema --study-id ${createdStudyId} --csv your_synthetic_data.csv --email YOUR_INSTITUTION_EMAIL
-   python backend/sdk.py dry-run --study-id ${createdStudyId} --csv your_synthetic_data.csv --email YOUR_INSTITUTION_EMAIL
+   securecollab join --study-id ${createdStudyId} --invite-code ${createdInvite} --institution "YOUR INSTITUTION" --email YOUR_INSTITUTION_EMAIL
 
-3) Once all institutions have completed schema & dry-run, the coordinator can activate the study and request encrypted computations.
+3) If the study has a schema protocol, check your columns with synthetic data:
 
-This is a proof-of-concept deployment intended only for synthetic or test data, not for real patient data.`}
+   securecollab negotiate-schema --study-id ${createdStudyId} --csv synthetic_data.csv --email YOUR_INSTITUTION_EMAIL
+   securecollab dry-run --study-id ${createdStudyId} --csv synthetic_data.csv --email YOUR_INSTITUTION_EMAIL
+
+4) Once the study is active, encrypt and upload:
+
+   securecollab upload --study-id ${createdStudyId} --csv data.csv --email YOUR_INSTITUTION_EMAIL
+
+Please note: your data is encrypted with the key of the coordinator institution. The server cannot read it, the coordinator could if they obtained the file.
+
+Best regards
+`}
                   </pre>
                 </div>
                 <div className="flex items-center justify-between">

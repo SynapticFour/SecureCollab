@@ -5,6 +5,7 @@ Never decrypts. Never loads pickle. secret_context is rejected by the bundle cod
 """
 from __future__ import annotations
 
+import base64
 import json
 from pathlib import Path
 from typing import Any
@@ -12,7 +13,8 @@ from typing import Any
 import tenseal as ts
 
 from algorithms import ALGORITHMS, FEDERATED_ALGORITHMS
-from app.services.bundle import load_bundle
+from app.core.security import sha3_256_hex
+from app.services.bundle import BundleError, CryptoError, load_bundle, load_public_context
 
 
 def _column_defaults(bundle: dict[str, Any], algorithm: str, selected_columns: list[str]) -> list[str]:
@@ -31,6 +33,28 @@ def _column_defaults(bundle: dict[str, Any], algorithm: str, selected_columns: l
     if algorithm == "federated_mean_aggregation":
         return cols[:2] if len(cols) >= 2 else cols[:1]
     return cols[:1]
+
+
+def check_ciphertexts(bundle: dict[str, Any], study_key: bytes | None = None) -> None:
+    """Refuse an upload that could not be computed on, or would spoil a joint result.
+
+    This cannot show which values were encrypted.
+    """
+    if study_key is not None and bundle["public_context"] != study_key:
+        raise BundleError("The file was not encrypted with the key of this study")
+    try:
+        ctx = load_public_context(bundle["public_context"])
+    except CryptoError as e:
+        raise BundleError(str(e)) from e
+    if bundle["n"] < 1:
+        raise BundleError("The file has no rows")
+    for name, raw in bundle["vectors"].items():
+        try:
+            vector = ts.ckks_vector_from(ctx, raw)
+        except Exception as e:  # TenSEAL raises several unrelated types here
+            raise BundleError(f"Column '{name}' is not a ciphertext for this key") from e
+        if vector.size() != bundle["n"]:
+            raise BundleError(f"Column '{name}' has {vector.size()} rows, the file claims {bundle['n']}")
 
 
 def run_computation(
@@ -58,15 +82,15 @@ def combine_encrypted_results(results: list[dict[str, Any]]) -> dict[str, Any]:
     if len(results) == 1:
         return results[0]
     first = results[0]
-    import base64
-
-    public_ctx = base64.b64decode(first["public_context"])
-    ctx = ts.context_from(public_ctx)
-    keys = set(first.get("ciphertexts") or {})
+    if (first.get("plain_meta") or {}).get("mode") == "segments":
+        raise ValueError("Groups by row position cannot be combined. Use mask columns.")
+    ctx = ts.context_from(base64.b64decode(first["public_context"]))
+    keys = sorted(first["ciphertexts"])
     for r in results[1:]:
-        keys &= set(r.get("ciphertexts") or {})
-    if not keys:
-        raise ValueError("Datasets have no overlapping encrypted statistics to combine")
+        if r["public_context"] != first["public_context"]:
+            raise ValueError("Datasets were encrypted with different keys")
+        if sorted(r["ciphertexts"]) != keys:
+            raise ValueError("Datasets do not provide the same statistics")
     combined_ct = {}
     for key in keys:
         acc = ts.lazy_ckks_vector_from(base64.b64decode(first["ciphertexts"][key]))
@@ -95,20 +119,20 @@ def run_on_datasets(
     selected_columns: list[str] | None = None,
     parameters: dict | None = None,
 ) -> dict[str, Any]:
-    """Run an algorithm on one or more on-disk bundles.
+    """Run an algorithm on one or more on-disk bundles and add the encrypted sums.
 
-    Sum-based algorithms (mean, descriptive_statistics, federated_mean_aggregation)
-    combine encrypted aggregates across files. Other algorithms require exactly
-    one dataset — they are not silently run on datasets[0].
+    The same column names are used in every file. A file that lacks one is an
+    error; it is never replaced by another column.
     """
     if not paths:
         raise ValueError("No dataset files")
     if len(paths) > 1 and algorithm not in FEDERATED_ALGORITHMS:
-        raise ValueError(
-            f"Algorithm '{algorithm}' cannot combine {len(paths)} datasets. "
-            "Use mean, descriptive_statistics, or federated_mean_aggregation for multi-party aggregation."
-        )
+        raise ValueError(f"Algorithm '{algorithm}' cannot combine {len(paths)} datasets.")
+    if len(paths) > 1 and not selected_columns:
+        raise ValueError("Name the columns to combine several datasets.")
     parts = [run_computation(p, algorithm, selected_columns, parameters) for p in paths]
-    if len(parts) == 1:
-        return parts[0]
-    return combine_encrypted_results(parts)
+    result = combine_encrypted_results(parts)
+    # The key is tens of MB, and whoever can decrypt has it already. Its fingerprint
+    # lets the SDK refuse a wrong key, which would otherwise give meaningless numbers.
+    fingerprint = sha3_256_hex(base64.b64decode(result["public_context"]))
+    return {k: v for k, v in result.items() if k != "public_context"} | {"key_fingerprint": fingerprint}

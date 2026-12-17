@@ -484,7 +484,9 @@ ALGORITHMS = {
     "subgroup_analysis": run_subgroup_analysis,
 }
 
-FEDERATED_ALGORITHMS = frozenset({"mean", "descriptive_statistics", "federated_mean_aggregation"})
+# Every statistic is a set of sums, so encrypted sums of several datasets can be added.
+# Only the split by row position has no meaning across datasets.
+FEDERATED_ALGORITHMS = frozenset(ALGORITHMS) - {"group_comparison"}
 
 
 def _load_finalize():

@@ -10,5 +10,14 @@ if str(_SDK_ROOT) not in sys.path:
     sys.path.insert(0, str(_SDK_ROOT))
 
 from securecollab.bundle import BUNDLE_VERSION, BundleError, dump_bundle, load_bundle  # noqa: E402
+from securecollab.crypto import load_public_context  # noqa: E402
+from securecollab.exceptions import CryptoError  # noqa: E402
 
-__all__ = ["BUNDLE_VERSION", "BundleError", "dump_bundle", "load_bundle"]
+__all__ = [
+    "BUNDLE_VERSION",
+    "BundleError",
+    "CryptoError",
+    "dump_bundle",
+    "load_bundle",
+    "load_public_context",
+]

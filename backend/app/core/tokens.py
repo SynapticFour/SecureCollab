@@ -39,6 +39,8 @@ def parse_access_token(token: str) -> str:
         body, sig_b64 = token.strip().split(".", 1)
     except ValueError as e:
         raise TokenError("Malformed token") from e
+    if not token.isascii():
+        raise TokenError("Malformed token")
     expected = hmac.new(
         settings.secret_key.encode("utf-8"), body.encode("ascii"), hashlib.sha256
     ).digest()

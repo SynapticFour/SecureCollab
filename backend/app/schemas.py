@@ -16,8 +16,8 @@ class StudyCreate(BaseModel):
     description: str = PydanticField("", max_length=2000)
     creator_email: str = PydanticField(..., max_length=254)
     institution_name: str = PydanticField(..., max_length=200)
-    threshold_t: int = 1
-    threshold_n: int = 1
+    threshold_t: int = PydanticField(1, ge=1)
+    threshold_n: int = PydanticField(1, ge=1)
     allowed_algorithms: list[str] = []
     column_definitions: dict | list = []
     public_key_share: str = ""
@@ -27,9 +27,13 @@ class StudyCreate(BaseModel):
 class StudyJoin(BaseModel):
     institution_email: str
     institution_name: str
-    public_key_share: str
     key_commitment: str
     invite_code: str
+
+
+class StudyKeySubmit(BaseModel):
+    public_key_share: str  # base64 of the public CKKS context
+    key_commitment: str
 
 
 class StudyRequestComputation(BaseModel):

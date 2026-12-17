@@ -86,13 +86,12 @@ def compute_codebase_hash() -> dict:
                 continue
             if not _should_include(path, rel):
                 continue
-            try:
-                content = path.read_bytes()
-            except (OSError, IOError):
-                continue
+            content = path.read_bytes()  # an unreadable file must not be left out silently
             rel_str = str(rel).replace("\\", "/")
             collected.append((rel_str, content))
 
+    if not collected:
+        raise RuntimeError(f"No source files found below {REPO_ROOT}")
     collected.sort(key=lambda x: x[0])
     files_included = [p for p, _ in collected]
     hasher = hashlib.sha3_256()

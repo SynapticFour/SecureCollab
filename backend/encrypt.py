@@ -3,23 +3,25 @@
 """Encrypt a CSV locally. The secret key is never written into the .bin."""
 from __future__ import annotations
 
-import base64
+import getpass
 import json
-import os
 import sys
 from pathlib import Path
 
 import tenseal as ts
-from cryptography.fernet import Fernet
-from cryptography.hazmat.primitives import hashes as crypto_hashes
-from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
-from app.services.bundle import dump_bundle
+from app.services.bundle import dump_bundle  # also makes the SDK importable
+from securecollab.crypto import (
+    CryptoError,
+    check_value_range,
+    new_secret_context,
+    read_csv_for_encryption,
+    wrap_secret,
+    write_private_file,
+)
 
 
 def _read_numeric_columns(csv_path: Path) -> tuple[list[str], dict[str, list[float]], int]:
-    from securecollab.crypto import CryptoError, read_csv_for_encryption
-
     try:
         return read_csv_for_encryption(csv_path, "exclude")
     except CryptoError as e:
@@ -40,30 +42,14 @@ def main() -> None:
     numeric_columns, column_vectors, n = _read_numeric_columns(csv_path)
     print("Encrypted columns:", ", ".join(numeric_columns))
 
-    context = ts.context(
-        ts.SCHEME_TYPE.CKKS,
-        poly_modulus_degree=8192,
-        coeff_mod_bit_sizes=[60, 40, 40, 60],
-    )
-    context.generate_galois_keys()
-    context.global_scale = 2**40
-    secret_path = out_path.with_suffix(".secret")
-    raw_secret = context.serialize(save_secret_key=True)
-    password = (sys.argv[3] if len(sys.argv) >= 4 else "").strip()
-    if not password:
-        raise SystemExit(
-            "Error: pass the password as the third argument "
-            "(secret is Fernet-wrapped; never written in plaintext)."
-        )
-    salt = os.urandom(16)
-    kdf = PBKDF2HMAC(algorithm=crypto_hashes.SHA256(), length=32, salt=salt, iterations=600_000)
-    key = base64.urlsafe_b64encode(kdf.derive(password.encode("utf-8")))
-    secret_path.write_bytes(b"SCF1" + salt + Fernet(key).encrypt(raw_secret))
+    password = sys.argv[3] if len(sys.argv) >= 4 else getpass.getpass("Password for the secret key: ")
     try:
-        secret_path.chmod(0o600)
-    except OSError as e:
-        secret_path.unlink(missing_ok=True)
-        raise SystemExit(f"Error: could not restrict secret key permissions: {e}") from e
+        check_value_range(column_vectors)
+        context = new_secret_context()
+        secret_path = out_path.with_suffix(".secret")
+        write_private_file(secret_path, wrap_secret(context.serialize(save_secret_key=True), password))
+    except CryptoError as e:
+        raise SystemExit(f"Error: {e}") from e
     vectors_serialized = {
         col: ts.ckks_vector(context, column_vectors[col]).serialize()
         for col in numeric_columns

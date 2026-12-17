@@ -19,7 +19,7 @@ if __name__ == "__main__" and (sys.path[0] or ".") != ".":
 try:
     from app.config import settings
     from app.core.security import sha3_256_hex
-    from app.core.timeutils import utc_now
+    from app.core.timeutils import audit_timestamp, utc_now
     from app.database import Session, create_db_and_tables, engine
     from app.models import (
         Job,
@@ -32,7 +32,14 @@ try:
         SyntheticSubmission,
     )
     from app.services.audit_service import write_audit_log
+    from app.services import bundle as _bundle  # noqa: F401  makes the SDK importable
     from app.services.schema_service import check_schema_compatibility, protocol_payload_for_hash
+    from securecollab.crypto import (
+        encrypt_csv_with_public_context,
+        generate_key_share,
+        load_secret_key,
+        public_key_path,
+    )
 except ImportError as e:
     print("Import error (run from backend with PYTHONPATH=. or: python -m scripts.seed_demo):", e)
     raise
@@ -50,6 +57,20 @@ REQUIRED_COLUMNS = [
 ]
 
 
+# The columns stand in a different order on purpose: they are matched by name.
+DEMO_DATA = {
+    DEMO_CREATOR: "value,id\n10,1\n20,2\n30,3\n",
+    DEMO_PARTICIPANT_EMAIL: "id,value\n4,40\n5,50\n",
+}
+
+
+def _demo_key(email: str) -> tuple[bytes, str]:
+    """Public context and commitment of a demo institution. Reuses an existing key."""
+    if not public_key_path(email).exists():
+        generate_key_share(email, DEMO_PASSWORD)
+    return public_key_path(email).read_bytes(), sha3_256_hex(load_secret_key(email, DEMO_PASSWORD))
+
+
 def _ensure_upload_dirs(study_id: int) -> Path:
     study_dir = settings.studies_upload_dir_path / str(study_id)
     study_dir.mkdir(parents=True, exist_ok=True)
@@ -65,9 +86,6 @@ def run_seed() -> dict:
 
     ensure_user(DEMO_CREATOR, DEMO_PASSWORD)
     ensure_user(DEMO_PARTICIPANT_EMAIL, DEMO_PASSWORD)
-    creator_commit = sha3_256_hex("demo-secret-creator")
-    participant_commit = sha3_256_hex("demo-secret-participant")
-
     with Session(engine) as session:
         from sqlmodel import select
         existing = list(session.exec(select(Study).where(Study.name == DEMO_STUDY_NAME)))
@@ -75,7 +93,12 @@ def run_seed() -> dict:
             study = existing[0]
             return {"message": "Demo study already exists", "study_id": study.id}
 
-        # 1) Study + creator participant (with dummy key so activation can succeed)
+        # The demo plays both institutions, so their secret keys land in the SDK state
+        # directory here. In a real study each stays with its institution.
+        public_ctx, creator_commit = _demo_key(DEMO_CREATOR)
+        _, participant_commit = _demo_key(DEMO_PARTICIPANT_EMAIL)
+
+        # 1) Study + creator participant
         protocol_json = json.dumps({
             "allowed_algorithms": ["mean", "descriptive_statistics"],
             "column_definitions": REQUIRED_COLUMNS,
@@ -99,7 +122,6 @@ def run_seed() -> dict:
             study_id=study_id,
             institution_name=DEMO_CREATOR_NAME,
             institution_email=DEMO_CREATOR,
-            public_key_share="dummy_key_creator",
             key_commitment=creator_commit,
             key_share_committed_at=utc_now(),
         )
@@ -150,7 +172,6 @@ def run_seed() -> dict:
             study_id=study_id,
             institution_name=DEMO_PARTICIPANT_NAME,
             institution_email=DEMO_PARTICIPANT_EMAIL,
-            public_key_share="dummy_key_participant",
             key_commitment=participant_commit,
             key_share_committed_at=utc_now(),
         )
@@ -203,8 +224,8 @@ def run_seed() -> dict:
 
         # 6) Activate study
         study.status = "active"
-        study.combined_public_key = "dummy_combined"
-        study.public_key_fingerprint = sha3_256_hex(b"dummy_combined")
+        (study_dir / "study_public.ctx").write_bytes(public_ctx)
+        study.public_key_fingerprint = sha3_256_hex(public_ctx)
         study.updated_at = utc_now()
         session.add(study)
         schema_subs = list(session.exec(select(SchemaSubmission).where(SchemaSubmission.study_id == study_id)))
@@ -219,34 +240,30 @@ def run_seed() -> dict:
         )
         session.commit()
 
-        # 7) Placeholder JSON bundle (no secret_context, not pickle)
-        from app.core.timeutils import audit_timestamp
-        from app.services.bundle import dump_bundle
-
-        blob = dump_bundle({
-            "public_context": b"demo-public-context-placeholder",
-            "vectors": {"value": b"demo-ciphertext-placeholder"},
-            "columns": ["value", "id"],
-            "n": 1,
-        })
-        bin_path = study_dir / f"{uuid.uuid4().hex}.bin"
-        bin_path.write_bytes(blob)
-        ts_str = audit_timestamp(utc_now())
-        commitment_hash = sha3_256_hex(blob, study.public_key_fingerprint, ts_str, DEMO_CREATOR)
-        sd = StudyDataset(
-            study_id=study_id,
-            dataset_name="demo_dataset",
-            institution_email=DEMO_CREATOR,
-            file_path=str(bin_path),
-            commitment_hash=commitment_hash,
-            columns=json.dumps(["value", "id"]),
-            committed_at=utc_now(),
-        )
-        session.add(sd)
-        write_audit_log(
-            session, study_id, "dataset_uploaded", DEMO_CREATOR,
-            {"commitment_hash": commitment_hash, "dataset_name": "demo_dataset", "size_bytes": len(blob)},
-        )
+        # 7) One encrypted dataset per institution
+        for email, csv_text in DEMO_DATA.items():
+            csv_path = study_dir / "demo.csv"
+            csv_path.write_text(csv_text, encoding="utf-8")
+            blob, columns, _ = encrypt_csv_with_public_context(csv_path, public_ctx)
+            csv_path.unlink()
+            bin_path = study_dir / f"{uuid.uuid4().hex}.bin"
+            bin_path.write_bytes(blob)
+            commitment_hash = sha3_256_hex(
+                blob, study.public_key_fingerprint, audit_timestamp(utc_now()), email
+            )
+            session.add(StudyDataset(
+                study_id=study_id,
+                dataset_name="demo_dataset",
+                institution_email=email,
+                file_path=str(bin_path),
+                commitment_hash=commitment_hash,
+                columns=json.dumps(columns),
+                committed_at=utc_now(),
+            ))
+            write_audit_log(
+                session, study_id, "dataset_uploaded", email,
+                {"commitment_hash": commitment_hash, "dataset_name": "demo_dataset", "size_bytes": len(blob)},
+            )
         session.commit()
 
         # 8) One pending job (requester is a participant)

@@ -14,7 +14,7 @@ The banner in `frontend/app/layout.tsx` says the same limit: synthetic or test d
 
 ## What it does
 
-Homomorphic encryption computes on ciphertext. This prototype uses the CKKS scheme, via TenSEAL and Microsoft SEAL, because CKKS supports approximate arithmetic on real numbers: means, regression, and correlation. The server does not decrypt. It runs the same operations on encrypted vectors and returns encrypted sufficient statistics. An institution finalizes plaintext locally with its secret key.
+Homomorphic encryption computes on ciphertext. This prototype uses the CKKS scheme, via TenSEAL and Microsoft SEAL, because CKKS supports approximate arithmetic on real numbers: means, regression, and correlation. The server does not decrypt. It runs the same operations on encrypted vectors and returns encrypted sufficient statistics. The study creator finalizes plaintext locally with the secret key.
 
 Encryption uses the study creator's public key. That is not threshold distributed key generation. A "share" is an authorization to release the encrypted blob, checked as `SHA3-256(job_id|email|key_commitment)` against the value stored at join. It is not a cryptographic partial decrypt. A full t-of-n distributed key generation is not implemented.
 
@@ -38,10 +38,7 @@ The audit trail is append-only and hash-chained. Each entry includes the hash of
              |
     [A approves] + [B approves]
              |
-        [decrypted result]
-             |
-       both institutions
-       (neither saw the other's data)
+   [study creator decrypts locally]
 ```
 
 ### Designed to ensure
@@ -49,7 +46,8 @@ The audit trail is append-only and hash-chained. Each entry includes the hash of
 These are design goals. They are not a legal guarantee.
 
 - Raw data is not decrypted on the server.
-- The secret key stays on the institution's machine. The SDK runs locally.
+- The secret key stays on the study creator's machine. The SDK runs locally.
+- **The creator could read every upload of the study** if they obtained the files: all uploads are encrypted with the creator's key. The server does not hand them out.
 - Every operation is recorded in a hash-chained audit log.
 - Commitment hashes record which key was used for each upload.
 - A codebase hash is computed at startup and included in every audit entry. `GET /system/integrity` returns `codebase_hash`, `git_commit`, and versions. The steps to reproduce the hash are in [VERIFY.md](VERIFY.md).

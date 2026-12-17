@@ -2,45 +2,17 @@
 """Codebase integrity: hash computation and verification."""
 from __future__ import annotations
 
-import logging
-from collections.abc import Callable
-
-from app.core.timeutils import audit_timestamp, utc_now
-
-logger = logging.getLogger("securecollab")
+from integrity import compute_codebase_hash
 
 _DEPLOYMENT_INTEGRITY: dict = {}
 
-compute_codebase_hash: Callable[[], dict] | None
-try:
-    from integrity import compute_codebase_hash
-except ImportError as e:
-    logger.warning("Integrity module unavailable: %s", e)
-    compute_codebase_hash = None
-
 
 def _init_integrity() -> dict:
+    """Compute the hash once. An error stops the start: no audit entry without a hash."""
     global _DEPLOYMENT_INTEGRITY
     if not _DEPLOYMENT_INTEGRITY:
-        if compute_codebase_hash is not None:
-            try:
-                _DEPLOYMENT_INTEGRITY = compute_codebase_hash()
-            except Exception as e:
-                logger.warning("Codebase integrity computation failed: %s", e)
-                _DEPLOYMENT_INTEGRITY = _unknown_integrity()
-        else:
-            _DEPLOYMENT_INTEGRITY = _unknown_integrity()
+        _DEPLOYMENT_INTEGRITY = compute_codebase_hash()
     return _DEPLOYMENT_INTEGRITY
-
-
-def _unknown_integrity() -> dict:
-    return {
-        "codebase_hash": "unknown",
-        "git_commit": "unknown",
-        "computed_at": audit_timestamp(utc_now()),
-        "file_count": 0,
-        "files_included": [],
-    }
 
 
 def get_deployment_integrity() -> dict:
@@ -50,13 +22,6 @@ def get_deployment_integrity() -> dict:
 
 def verify_codebase_hash(expected: str) -> dict:
     """Re-walk the tree and compare to expected. Does not use the startup cache."""
-    if compute_codebase_hash is None:
-        return {
-            "verified": False,
-            "expected_hash": expected,
-            "current_hash": "unknown",
-            "error": "Integrity module unavailable",
-        }
     current = compute_codebase_hash()
     current_hash = current.get("codebase_hash", "unknown")
     return {
