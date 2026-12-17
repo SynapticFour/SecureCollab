@@ -1,0 +1,26 @@
+{
+  "name": "KI beim Programmieren",
+  "title": "Wie ehrlich reden wir über KI im Code?",
+  "intro": "Entwicklerinnen und Entwickler beantworten Fragen, auf die man dem Chef ungern ehrlich antwortet. Alle sehen, wie es die anderen halten. Wer was geantwortet hat, bleibt verschlüsselt, auch für den Betreiber.",
+  "group_label": "Berufserfahrung",
+  "one": "Person",
+  "many": "Personen",
+  "style": "compare",
+  "min_group": 10,
+  "holders": ["Entwicklerverein", "Hochschule", "Gewerkschaft"],
+  "groups": [
+    { "name": "bis 5 Jahre", "size": 22 },
+    { "name": "mehr als 5 Jahre", "size": 17 },
+    { "name": "Teamleitung", "size": 6 }
+  ],
+  "questions": [
+    { "text": "Ich nutze KI jeden Tag beim Programmieren", "yes": 0.8, "own": true },
+    { "text": "Mehr als die Hälfte meines neuen Codes schreibt die KI", "yes": 0.5, "own": true },
+    { "text": "Ich habe KI-Code übernommen, den ich nicht ganz verstanden habe", "yes": 0.65, "own": true },
+    { "text": "Ich nutze ein KI-Werkzeug, das nicht freigegeben ist", "yes": 0.4, "own": false },
+    { "text": "Ich habe Firmencode in einen privaten Zugang kopiert", "yes": 0.3, "own": false },
+    { "text": "Ich sage im Review dazu, wenn Code von der KI stammt", "yes": 0.25, "own": true },
+    { "text": "Ich bin durch KI schneller und behalte das für mich", "yes": 0.55, "own": false },
+    { "text": "Ich habe Sorge, das Programmieren zu verlernen", "yes": 0.6, "own": true }
+  ]
+}

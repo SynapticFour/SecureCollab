@@ -1,0 +1,28 @@
+{
+  "name": "IT-Sicherheit in Firmen",
+  "title": "Wie stehen wir im Vergleich zu ähnlichen Firmen?",
+  "intro": "Jede Firma beantwortet dieselben Fragen zu ihrer IT-Sicherheit. Alle sehen, wie verbreitet eine Maßnahme ist. Die Antworten der einzelnen Firma bleiben verschlüsselt, auch für den Betreiber.",
+  "group_label": "Firmengröße",
+  "one": "Firma",
+  "many": "Firmen",
+  "style": "gap",
+  "min_group": 5,
+  "holders": ["Branchenverband", "Wirtschaftsprüfer", "Anwaltskanzlei"],
+  "groups": [
+    { "name": "10 bis 49 Beschäftigte", "size": 9 },
+    { "name": "50 bis 249 Beschäftigte", "size": 6 },
+    { "name": "ab 250 Beschäftigte", "size": 3 }
+  ],
+  "questions": [
+    { "text": "Zweiter Faktor für alle Konten mit Fernzugriff", "yes": 0.65, "own": true },
+    { "text": "Getrennte Konten für Administratoren", "yes": 0.45, "own": true },
+    { "text": "Konten ausgeschiedener Mitarbeiter am selben Tag gesperrt", "yes": 0.4, "own": false },
+    { "text": "Backup, das vom Firmennetz getrennt ist", "yes": 0.7, "own": false },
+    { "text": "Wiederherstellung im letzten Jahr geprobt", "yes": 0.2, "own": false },
+    { "text": "Alle Laptops verschlüsselt", "yes": 0.95, "own": true },
+    { "text": "Sicherheitsupdates binnen 14 Tagen", "yes": 0.7, "own": false },
+    { "text": "Liste aller Geräte und Programme ist aktuell", "yes": 0.3, "own": false },
+    { "text": "Schulung gegen Phishing mindestens einmal im Jahr", "yes": 0.65, "own": true },
+    { "text": "Notfallplan mit Telefonnummern auf Papier", "yes": 0.0, "own": false }
+  ]
+}

@@ -65,13 +65,15 @@ jobs:
       - if: failure()
         run: docker logs api
 
-  # Separate from the product: own dependencies, invented firms only.
+  # Separate from the product: own dependencies, invented participants only.
   prototype-peer-benchmark:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: prototypes/peer-benchmark
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
-      - run: pip install -r prototypes/peer-benchmark/requirements.txt "pytest==9.2.0" "ruff==0.15.22"
-      - run: cd prototypes/peer-benchmark && ruff check . && pytest -q && python demo.py /tmp/page.html
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: cargo run --locked --release -- page.html topics/*.json
