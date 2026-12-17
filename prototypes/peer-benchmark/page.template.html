@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="de"><head><meta charset="utf-8">
 <title>Vergleich ohne Einblick</title>
-<meta name="claude:search" content="Interactive German page that compares a firm's yes/no security measures with firms of similar size, using invented firms. A person picks a size class and ticks own measures, then sees how common each one is. Below, it shows how answers stay encrypted, what the operator sees, and what is still missing. Also: peer benchmark, homomorphic encryption prototype, Maßnahmenvergleich.">
+<meta name="claude:search" content="Interactive German page that shows how a group can compare sensitive yes/no answers without anybody reading a single one. A person picks a topic (IT security in firms, AI in programming) and a group, sets own answers and sees how common each is. Below: how the encryption works, what the operator sees, what is still missing. All participants are invented. Also: peer benchmark, homomorphic encryption prototype, anonyme Umfrage.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap">
 <style>
@@ -20,7 +20,7 @@ button,select{font:inherit;color:inherit}:focus-visible{outline:3px solid var(--
 .top{display:grid;gap:26px clamp(28px,5vw,72px);grid-template-columns:minmax(0,1fr)}
 @media(min-width:960px){.top{grid-template-columns:minmax(0,4fr) minmax(0,8fr)}}
 .lead{display:grid;gap:16px;align-content:start}
-.size{display:grid;gap:6px;font-weight:600}.size select{min-height:46px;font-size:16px;padding:0 12px;border:2px solid var(--ink);border-radius:6px;background:var(--land)}
+.pick{display:grid;gap:12px}.size{display:grid;gap:6px;font-weight:600}.size select{min-height:46px;font-size:16px;padding:0 12px;border:2px solid var(--ink);border-radius:6px;background:var(--land)}
 .find{font-size:20px;line-height:1.35;font-weight:600}
 .sheet{background:var(--land);border-radius:10px;padding:8px clamp(14px,2.4vw,28px) 18px}
 .row{display:grid;grid-template-columns:minmax(0,1fr) 88px;gap:2px 16px;align-items:center;padding:11px 0;border-bottom:1px solid var(--line)}
@@ -33,11 +33,12 @@ button,select{font:inherit;color:inherit}:focus-visible{outline:3px solid var(--
 .none{padding:30px 0}
 </style>
 <section class="band sea"><div class="in top">
-<div class="lead"><h1>Wie stehen wir im Vergleich zu ähnlichen Firmen?</h1>
-<p>Jede Firma beantwortet dieselben Fragen zu ihrer IT-Sicherheit. Alle sehen, wie verbreitet eine Maßnahme ist. Die Antworten der einzelnen Firma bleiben verschlüsselt, auch für den Betreiber.</p>
-<label class="size" for="size">Firmengröße<select id="size"></select></label>
+<div class="lead"><h1 id="title"></h1>
+<p id="intro"></p>
+<div class="pick"><label class="size" for="topic">Thema<select id="topic"></select></label>
+<label class="size" for="size"><span id="gl"></span><select id="size"></select></label></div>
 <p class="find" id="find" aria-live="polite"></p>
-<p class="note">Prototyp mit erfundenen Firmen und erfundenen Antworten. Die Verschlüsselung und die Rechnung dahinter sind echt, gegen Betrug von innen schützt der Prototyp noch nicht (siehe unten). Ihre Klicks bleiben in dieser Seite.</p></div>
+<p class="note">Prototyp mit erfundenen Teilnehmern und erfundenen Antworten. Die Verschlüsselung und die Rechnung dahinter sind echt. Ihre Klicks bleiben in dieser Seite.</p></div>
 <div class="sheet" id="rows"></div>
 </div></section>
 
@@ -46,14 +47,14 @@ button,select{font:inherit;color:inherit}:focus-visible{outline:3px solid var(--
 .path>div{background:var(--sea);border-radius:10px;padding:20px 20px 22px;display:grid;gap:8px;align-content:start}
 .path svg{height:74px;width:auto;max-width:100%;justify-self:start}.path p{font-size:16px}
 </style>
-<section class="band"><div class="in"><h2>Zum Lesen braucht es drei Schlüsselteile</h2>
+<section class="band"><div class="in"><h2>Niemand kann allein hineinsehen</h2>
 <div class="path">
 <div><svg viewBox="0 0 150 74" aria-hidden="true"><g fill="var(--ink)"><path d="M4 70V26l24-14v14l24-14v58z"/></g><g fill="var(--sea)"><path d="M12 36h10v10H12zM32 36h10v10H32zM22 54h12v16H22z"/></g><path d="M66 44h62m-12-11 12 11-12 11" fill="none" stroke="var(--hot)" stroke-width="5"/></svg>
-<h3>Die Firma verschlüsselt</h3><p>Das geschieht im eigenen Haus. Heraus gehen nur Firmenname, Größenklasse und ein Datenpaket von <span id="mb"></span> MB.</p></div>
+<h3>Jeder verschlüsselt selbst</h3><p>Heraus gehen nur Name, Gruppe und ein Datenpaket von <span id="kb"></span> kB. Ein mathematischer Beweis liegt bei: Es sind eigene Antworten, und jede ist Ja oder Nein.</p></div>
 <div><svg viewBox="0 0 150 74" aria-hidden="true"><g fill="var(--ink)"><rect x="6" y="6" width="78" height="18" rx="3"/><rect x="6" y="29" width="78" height="18" rx="3"/><rect x="6" y="52" width="78" height="18" rx="3"/></g><g fill="var(--sea)"><circle cx="18" cy="15" r="4"/><circle cx="18" cy="38" r="4"/><circle cx="18" cy="61" r="4"/></g></svg>
 <h3>Der Betreiber sammelt</h3><p>Er hat keinen Teil des Schlüssels. Wird sein Server gestohlen, sind die Antworten für den Dieb nicht lesbar.</p></div>
 <div><svg viewBox="0 0 190 74" aria-hidden="true"><g fill="none" stroke="var(--ink)" stroke-width="8"><circle cx="24" cy="22" r="14"/><path d="M24 36v34m0-10h12"/><circle cx="84" cy="22" r="14"/><path d="M84 36v34m0-10h12"/><circle cx="144" cy="22" r="14"/><path d="M144 36v34m0-10h12"/></g></svg>
-<h3>Drei Unabhängige schließen auf</h3><p>Zum Beispiel <span id="holders"></span>. Jeder prüft die Liste der Firmen und addiert die verschlüsselten Antworten selbst. Nur diese Summe wird entschlüsselt, danach löscht er seinen Teil.</p></div>
+<h3>Zwei von drei Unabhängigen schließen auf</h3><p>Zum Beispiel <span id="holders"></span>. Jeder prüft alle Beweise und zählt die verschlüsselten Antworten selbst zusammen. Nur diese Summe wird entschlüsselt, danach löscht er seinen Teil.</p></div>
 </div></div></section>
 
 <style>
@@ -64,7 +65,7 @@ button,select{font:inherit;color:inherit}:focus-visible{outline:3px solid var(--
 </style>
 <section class="band sea"><div class="in two">
 <div><h2>Das sieht der Betreiber</h2><p>Ein Ausschnitt aus den gespeicherten Antworten. Dieselben Antworten sehen jedes Mal anders aus.</p><div id="hex"></div></div>
-<div><h2>Was wäre, wenn der Betreiber neugierig ist?</h2><div class="try" id="try"></div><div class="ans" aria-live="polite"><h3 id="ah"></h3><p id="at"></p></div></div>
+<div><h2>Was wäre, wenn der Betreiber neugierig ist?</h2><div class="try" id="try"></div><div class="ans" aria-live="polite"><h3>Abgelehnt</h3><p id="at"></p></div></div>
 </div></section>
 
 <style>
@@ -72,12 +73,12 @@ button,select{font:inherit;color:inherit}:focus-visible{outline:3px solid var(--
 </style>
 <section class="band"><div class="in"><h2>Was vor dem echten Einsatz noch fehlt</h2>
 <div class="open">
-<div><h3>Schutz gegen Betrug von innen</h3><p>Heute müssen sich alle an die Regeln halten. Eine Firma, die mit dem Betreiber gemeinsame Sache macht, kann die Antworten einer anderen Firma auslesen. Dagegen hilft ein mathematischer Nachweis, dass jede Firma nur eigene Ja- oder Nein-Antworten schickt.</p></div>
-<div><h3>Nachweis bei der Schlüsselerzeugung</h3><p>Ein unehrlicher Schlüsselhalter könnte beim Erzeugen den gemeinsamen Schlüssel gegen einen eigenen austauschen. Auch das muss nachprüfbar werden.</p></div>
-<div><h3>Prüfung durch Außenstehende</h3><p>Die Verschlüsselung stammt aus der freien Bibliothek OpenFHE. Ablauf und Programm hat noch keine unabhängige Fachperson geprüft.</p></div>
-<div><h3>Regeln für mehrere Runden</h3><p>Kommt zwischen zwei Runden nur eine Firma hinzu, verrät der Unterschied etwas über sie. Es braucht feste Regeln, wann eine neue Runde erscheinen darf.</p></div>
-<div><h3>Ersatz bei Ausfall</h3><p>Fehlt einer der drei Schlüsselhalter, gibt es kein Ergebnis. Die Runde muss dann mit neuen Schlüsseln wiederholt werden.</p></div>
-<div><h3>Was sichtbar bleibt</h3><p>Wer teilnimmt und wie groß die Firma ungefähr ist, steht offen da. Der Betreiber kennt außerdem die genauen Summen, veröffentlicht werden nur gerundete Werte.</p></div>
+<div><h3>Prüfung durch Außenstehende</h3><p>Die Bausteine stammen aus der freien Bibliothek elastic-elgamal. Weder sie noch unser Ablauf sind von unabhängigen Fachleuten geprüft. Vor echten Antworten ist das Pflicht.</p></div>
+<div><h3>Echte Teilnehmer</h3><p>Wer viele erfundene Teilnehmer anmelden kann, rechnet deren Antworten heraus und kommt den echten nahe. Jemand muss also prüfen, wer mitmacht.</p></div>
+<div><h3>Regeln für mehrere Runden</h3><p>Kommt zwischen zwei Runden nur ein Teilnehmer hinzu, verrät der Unterschied etwas über ihn. Es braucht feste Regeln, wann eine neue Runde erscheinen darf.</p></div>
+<div><h3>Absprachen</h3><p>Tun sich zwei der drei Schlüsselhalter heimlich zusammen, können sie mitlesen. Deshalb müssen es Stellen mit verschiedenen Interessen sein.</p></div>
+<div><h3>Was sichtbar bleibt</h3><p>Wer teilnimmt und in welcher Gruppe, steht offen da. Der Betreiber kennt außerdem die genauen Summen, veröffentlicht werden nur gerundete Werte.</p></div>
+<div><h3>Schutz für Jahrzehnte</h3><p>Ein künftiger Quantencomputer könnte heute gespeicherte Antworten entschlüsseln. Deshalb sollten die Einzelantworten nach der Auszählung gelöscht werden.</p></div>
 </div></div></section>
 
 <style>.ask{display:grid;gap:14px}.ask ol{margin:0;padding-left:1.3em;display:grid;gap:10px;font-size:20px;line-height:1.35;font-weight:600;max-width:46ch}</style>
@@ -85,28 +86,33 @@ button,select{font:inherit;color:inherit}:focus-visible{outline:3px solid var(--
 
 <script>{
 const D=/*DATA*/null,$=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';');
-let cls=0,own=[1,1,0,0,0,1,0,0,1,0],ask=0;
-const word={about:'etwa',at_most:'höchstens',at_least:'mindestens'};
-const T=[['Nur eine Firma entschlüsseln lassen','Abgelehnt',`Jeder Schlüsselhalter zählt selbst nach und hilft erst ab ${D.min} Firmen.`],
-['Eine zu kleine Gruppe entschlüsseln lassen','Abgelehnt',`Deshalb gibt es für die Firmen ${D.classes[2].name} hier kein Ergebnis: Es sind nur ${D.classes[2].firms}.`],
-['Nach dem Ergebnis noch einmal fragen','Abgelehnt','Nach einer Runde löscht jeder Schlüsselhalter seinen Teil. Sonst ließe sich aus zwei Summen eine einzelne Firma errechnen.'],
-['Erfundene Firmen dazumischen','Abgelehnt','Jede Firma unterschreibt ihre Antworten digital. Die Schlüsselhalter kennen die echten Teilnehmer und lassen keine anderen zu.']];
-$('size').innerHTML=D.classes.map((c,i)=>`<option value="${i}">${esc(c.name)}</option>`).join('');
-$('mb').textContent=String(D.megabytes).replace('.',',');
-$('holders').textContent=D.holders.slice(0,-1).join(', ')+' und '+D.holders.at(-1);
-$('hex').innerHTML=D.uploads.slice(0,6).map(u=>`<div class="hex"><b>${esc(u.firm)}</b><code>${esc(u.hex.slice(0,64))}</code></div>`).join('');
+const st={t:0,g:D.map(()=>0),own:D.map(t=>t.questions.map(q=>q.own)),ask:0};
+const word={about:'etwa',at_most:'höchstens',at_least:'mindestens'},opt=(l,v)=>l.map((c,i)=>`<option value="${i}"${i==v?' selected':''}>${esc(c.name)}</option>`).join('');
+// What most of the group say: 1 yes, 0 no, null split.
+const most=s=>s.kind=='at_least'||s.kind=='about'&&s.percent>=60?1:s.kind=='at_most'||s.percent<=40?0:null;
+const asks=T=>{const few=T.groups.find(g=>!g.shares);return[['Nur einen Teilnehmer entschlüsseln lassen',`Jeder Schlüsselhalter zählt selbst nach und hilft hier erst ab ${T.min_group} ${T.many}.`],
+['Eine zu kleine Gruppe entschlüsseln lassen',few?`Deshalb gibt es für „${few.name}“ hier kein Ergebnis: Es sind nur ${few.size} ${T.many}.`:`Unter ${T.min_group} ${T.many} gibt es kein Ergebnis.`],
+['Eine fremde Antwort kopieren und vervielfachen','So ließe sich ein Teilnehmer aus der Summe ablesen. Wer eine fremde Antwort nicht kennt, kann den verlangten Beweis nicht liefern. Reine Kopien fallen beim Vergleich auf.'],
+['Nach dem Ergebnis noch einmal fragen','Nach einer Runde löscht jeder Schlüsselhalter seinen Teil. Sonst ließe sich aus zwei Summen ein einzelner Teilnehmer errechnen.'],
+['Erfundene Teilnehmer dazumischen','Jeder Teilnehmer unterschreibt digital. Die Schlüsselhalter haben eine eigene Liste und lassen niemanden sonst zu.']]};
 function draw(){
- const c=D.classes[cls];$('size').value=cls;
- if(!c.shares){$('find').textContent=`Kein Ergebnis: Hier haben nur ${c.firms} Firmen mitgemacht. Ab ${D.min} gibt es einen Vergleich.`;
-  $('rows').innerHTML=`<div class="none"><h3>Diese Gruppe ist zu klein</h3><p>Bei so wenigen Firmen ließe sich leicht erraten, wer was geantwortet hat. Die Schlüsselhalter geben das Ergebnis deshalb nicht frei.</p></div>`;return}
- const miss=c.shares.map((s,i)=>!own[i]&&s.kind!='at_most'&&s.percent>=60),n=miss.filter(Boolean).length;
- $('find').textContent=n?`Ihnen ${n==1?'fehlt eine Maßnahme':'fehlen '+n+' Maßnahmen'}, die von den ${c.firms} Firmen dieser Größe die meisten haben.`:`Was die meisten der ${c.firms} Firmen dieser Größe haben, haben Sie auch.`;
- $('rows').innerHTML=D.questions.map((q,i)=>{const s=c.shares[i];return `<div class="row${miss[i]?' miss':''}"><b id="q${i}">${esc(q.text)}</b><button class="own" id="o${i}" data-i="${i}" aria-pressed="${!!own[i]}" aria-label="Wir: ${esc(q.text)}">${own[i]?'Ja':'Nein'}</button><div class="peer"><div class="track"><i style="width:${s.percent}%"></i></div><span class="val">${word[s.kind]} ${s.percent} %</span></div></div>`}).join('')+'<p class="note" style="padding-top:12px">Rechts Ihre eigene Antwort zum Umschalten, links der Anteil der Firmen mit Ja.</p>'}
-function tell(){$('try').innerHTML=T.map((t,i)=>`<button id="t${i}" data-i="${i}" aria-pressed="${i==ask}">${esc(t[0])}</button>`).join('');$('ah').textContent=T[ask][1];$('at').textContent=T[ask][2]}
-$('size').addEventListener('change',e=>{cls=+e.target.value;draw()});
-$('rows').addEventListener('click',e=>{const b=e.target.closest('.own');if(b){own[b.dataset.i]=own[b.dataset.i]?0:1;draw();$(b.id).focus()}});
-$('try').addEventListener('click',e=>{const b=e.target.closest('button');if(b){ask=+b.dataset.i;tell();$(b.id).focus()}});
-const start=d=>{if(d&&d.own){cls=d.cls;own=d.own;ask=d.ask}draw();tell()};
-const hot=window.claude?.hot;hot?.snapshot?.(()=>({cls,own,ask}));
+ const T=D[st.t],c=T.groups[st.g[st.t]],own=st.own[st.t],gap=T.style=='gap';
+ $('title').textContent=T.title;$('intro').textContent=T.intro;$('gl').textContent=T.group_label;
+ $('topic').innerHTML=opt(D,st.t);$('size').innerHTML=opt(T.groups,st.g[st.t]);
+ $('kb').textContent=T.kilobytes;$('holders').textContent=T.holders.slice(0,-1).join(', ')+' und '+T.holders.at(-1);
+ $('hex').innerHTML=T.uploads.map(u=>`<div class="hex"><b>${esc(u.name)}</b><code>${esc(u.cipher.random_element+u.cipher.blinded_element)}</code></div>`).join('');
+ const A=asks(T);$('try').innerHTML=A.map((t,i)=>`<button id="t${i}" data-i="${i}" aria-pressed="${i==st.ask}">${esc(t[0])}</button>`).join('');$('at').textContent=A[st.ask][1];
+ if(!c.shares){$('find').textContent=`Kein Ergebnis: Hier haben nur ${c.size} ${T.many} mitgemacht. Ab ${T.min_group} gibt es einen Vergleich.`;
+  $('rows').innerHTML='<div class="none"><h3>Diese Gruppe ist zu klein</h3><p>Bei so wenigen ließe sich leicht erraten, wer was geantwortet hat. Die Schlüsselhalter geben das Ergebnis deshalb nicht frei.</p></div>';return}
+ const m=c.shares.map(most),mark=m.map((v,i)=>gap&&v===1&&!own[i]),n=mark.filter(Boolean).length,same=m.filter((v,i)=>v!==null&&v==own[i]).length,clear=m.filter(v=>v!==null).length;
+ $('find').textContent=gap?(n?`Ihnen ${n==1?'fehlt eine Maßnahme':'fehlen '+n+' Maßnahmen'}, die von den ${c.size} ${T.many} dieser Gruppe die meisten haben.`:`Was die meisten der ${c.size} ${T.many} dieser Gruppe haben, haben Sie auch.`)
+  :`Bei ${clear} von ${m.length} Fragen gibt es unter den ${c.size} ${T.many} eine klare Mehrheit. ${same?`Bei ${same==clear?'allen':same} davon antworten Sie genauso.`:'Sie antworten jedes Mal anders.'}`;
+ $('rows').innerHTML=T.questions.map((q,i)=>{const s=c.shares[i];return `<div class="row${mark[i]?' miss':''}"><b>${esc(q.text)}</b><button class="own" id="o${i}" data-i="${i}" aria-pressed="${!!own[i]}" aria-label="Eigene Antwort: ${esc(q.text)}">${own[i]?'Ja':'Nein'}</button><div class="peer"><div class="track"><i style="width:${s.percent}%"></i></div><span class="val">${word[s.kind]} ${s.percent} %</span></div></div>`}).join('')+`<p class="note" style="padding-top:12px">Rechts Ihre eigene Antwort zum Umschalten, links der Anteil der ${T.many} mit Ja.</p>`}
+$('topic').addEventListener('change',e=>{st.t=+e.target.value;draw()});
+$('size').addEventListener('change',e=>{st.g[st.t]=+e.target.value;draw()});
+$('rows').addEventListener('click',e=>{const b=e.target.closest('.own');if(b){const o=st.own[st.t];o[b.dataset.i]=!o[b.dataset.i];draw();$(b.id).focus()}});
+$('try').addEventListener('click',e=>{const b=e.target.closest('button');if(b){st.ask=+b.dataset.i;draw();$(b.id).focus()}});
+const start=d=>{if(d&&Array.isArray(d.g)&&d.g.length==D.length)Object.assign(st,d);draw()};
+const hot=window.claude?.hot;hot?.snapshot?.(()=>st);
 hot?.ready?hot.ready(start):start(hot?.data);
 }</script></body></html>
