@@ -3,15 +3,17 @@
 """Finalize an encrypted result.json with a local secret context. Never run on the server."""
 from __future__ import annotations
 
+import getpass
 import json
 import sys
 from pathlib import Path
 
-from algorithms import finalize_encrypted_result
+from algorithms import finalize_encrypted_result  # also makes the SDK importable
+from securecollab.crypto import unwrap_secret
 
 
 def format_result(data: dict) -> str:
-    lines = ["========== Ergebnis (lokal entschlüsselt) =========="]
+    lines = ["========== Result (decrypted locally) =========="]
     for k, v in data.items():
         lines.append(f"  {k}: {v}")
     lines.append("")
@@ -34,7 +36,8 @@ def main() -> None:
         sys.exit(1)
     data = json.loads(result_path.read_text(encoding="utf-8"))
     if data.get("encrypted"):
-        data = finalize_encrypted_result(secret_path.read_bytes(), data)
+        password = sys.argv[3] if len(sys.argv) >= 4 else getpass.getpass("Password of the secret key: ")
+        data = finalize_encrypted_result(unwrap_secret(secret_path.read_bytes(), password), data)
     print(format_result(data))
 
 

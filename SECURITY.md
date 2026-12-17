@@ -5,7 +5,8 @@
 SecureCollab relies on the following cryptographic building blocks:
 
 - **Homomorphic Encryption (CKKS):** Computations run on ciphertext. The server never decrypts; it returns encrypted sufficient statistics. Institutions finalize locally with a secret context that is never uploaded.
-- **Study public key:** In this prototype the encryption key is the **creator's public CKKS context** (`key_source: creator_public_key`). This is not threshold DKG.
+- **Study public key:** In this prototype the encryption key is the **creator's public CKKS context** (`key_source: creator_public_key`). This is not threshold DKG. The creator's secret key opens every upload of the study, not only the results.
+- **Upload checks:** The server accepts a file only if it carries the study key, its ciphertexts load, and the row count is true. It cannot see whether the values make sense.
 - **Result release:** After `t` institutions authorize, the server returns the **still-encrypted** result blob. Shares are authorizations, not partial decrypts.
 - **Cryptographic Commitments:** Every dataset upload is bound to a commitment hash `SHA3-256(ciphertext || public_key_fingerprint || timestamp || institution_id)`.
 - **Audit Trail:** All operations are logged in an append-only, hash-chained audit trail. Each entry includes `entry_hash = SHA3-256(action_type || actor || details || timestamp || previous_hash)`.
@@ -13,6 +14,9 @@ SecureCollab relies on the following cryptographic building blocks:
 - **Bundle format:** Uploaded `.bin` files are JSON + base64 TenSEAL bytes. Pickle and `secret_context` are rejected.
 
 ## Known Limitations (non-exhaustive)
+
+- **Differences between results:** The same question before and after one more upload shows the sums of that upload. See [docs/ALGORITHMS.md](docs/ALGORITHMS.md).
+- **Decrypted CKKS results:** Publishing a decrypted result with all its digits can leak information about the secret key (Li and Micciancio, 2021). `finalize` rounds; no noise is added. Do not share raw decryptions.
 
 - **Side-channel attacks:** TenSEAL/SEAL are not formally hardened against all side-channel attacks. For highest assurance, consider future migration to TFHE-rs or formally verified runtimes (upstream and roadmap).
 - **CKKS approximation errors:** Results are approximate (floating point). Documented per algorithm; not a security issue but relevant for interpretation.

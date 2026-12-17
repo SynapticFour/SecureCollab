@@ -14,7 +14,7 @@ Diese Seite soll helfen zu verstehen, **was SecureCollab technisch macht** und *
 
 - Mehrere Institutionen können verschlüsselte Datensätze (z. B. klinische Tabellen) beitragen.
 - Die Plattform führt statistische Auswertungen auf **verschlüsselten** Daten aus (Homomorphic Encryption, CKKS).
-- Jede Institution behält ihren **Key Share** lokal; der Server kennt nur einen Public Key.
+- Verschlüsselt wird mit dem Public Key der Institution, die die Study anlegt. **Nur sie kann entschlüsseln, und sie könnte jeden Upload lesen, wenn sie die Datei bekäme.** Der Server kennt keinen geheimen Schlüssel.
 - Es gibt:
   - einen hash-verketteten Audit-Trail,
   - kryptographische Commitments pro Upload,
@@ -56,7 +56,7 @@ Für einen produktiven Einsatz – insbesondere mit echten Patientendaten – si
 Die Dokumentation beschreibt u. a. folgende **Designziele** (keine rechtliche Garantie):
 
 - Server führt Berechnungen auf verschlüsselten Daten aus und speichert nur Ciphertexte.
-- Private Key Shares bleiben bei den Institutionen; der Server kennt nur den Public Key.
+- Der geheime Schlüssel bleibt bei der anlegenden Institution; der Server kennt nur den Public Key.
 - Audit-Trail und Commitments sollen Manipulationen **technisch erkennbar** machen.
 - Konfiguration und Deployment sollen sich an OWASP-Empfehlungen orientieren (Rate Limiting, Input-Validierung, Security-Header, Dependency-Scanning etc.).
 

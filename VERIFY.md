@@ -20,7 +20,7 @@ This guide is for operators who want to check that an instance runs the code the
 Images are built from `backend/Dockerfile` and `frontend/Dockerfile`:
 
 ```bash
-docker build --no-cache -t securecollab-backend:verify -f backend/Dockerfile backend
+docker build --no-cache -t securecollab-backend:verify -f backend/Dockerfile .
 docker build --no-cache -t securecollab-frontend:verify -f frontend/Dockerfile frontend
 ```
 

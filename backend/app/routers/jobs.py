@@ -13,7 +13,7 @@ from app.core.algorithms import ALGORITHM_REGISTRY
 from app.core.security import AuthUser, assert_actor, rate_limit, require_user
 from app.core.timeutils import audit_timestamp
 from app.database import Session, engine
-from app.models import Dataset, Job
+from app.models import Dataset, Job, StudyParticipant
 from app.schemas import JobRequest
 from app.services.bundle import BundleError
 from app.services.compute_pool import ComputeBusyError, ComputeTimeoutError, run_he
@@ -174,6 +174,14 @@ def jobs_result(job_id: int, user: AuthUser = Depends(require_user)):
         allowed = user.email.lower() == job.requester_email.lower() or (
             dataset is not None and dataset.owner_email.lower() == user.email.lower()
         )
+        if not allowed and job.study_id is not None:
+            # The study creator holds the key, so the creator must be able to fetch the result.
+            allowed = session.exec(
+                select(StudyParticipant).where(
+                    StudyParticipant.study_id == job.study_id,
+                    StudyParticipant.institution_email == user.email,
+                )
+            ).first() is not None
         if not allowed:
             raise HTTPException(status_code=403, detail="Not allowed to view this job")
         return _job_public_view(job, include_result=True)

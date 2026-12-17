@@ -22,6 +22,7 @@ from app.core.timeutils import audit_timestamp
 from app.database import Session, engine
 from app.models import Dataset, Job
 from app.services.bundle import BundleError, load_bundle
+from app.services.he_service import check_ciphertexts
 
 router = APIRouter(tags=["datasets"])
 
@@ -71,7 +72,7 @@ async def datasets_upload(
         raise HTTPException(status_code=400, detail="Invalid upload path")
     contents = await _read_limited(file, MAX_UPLOAD_BYTES)
     try:
-        load_bundle(contents)
+        check_ciphertexts(load_bundle(contents))
     except BundleError as e:
         raise HTTPException(status_code=400, detail=f"Invalid ciphertext bundle: {e}") from e
     if declared_rows:

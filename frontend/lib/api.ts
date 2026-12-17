@@ -129,7 +129,6 @@ export type StudyDetail = {
   threshold_n: number;
   threshold_t: number;
   public_key_fingerprint: string;
-  combined_public_key: string | null;
   protocol: { allowed_algorithms?: string[]; column_definitions?: unknown[] };
   created_by: string;
   invite_code?: string | null;
@@ -143,7 +142,7 @@ export type StudyProtocol = {
   allowed_algorithms: string[];
   column_definitions: unknown[];
   datasets: { dataset_name: string; institution_email: string; commitment_hash: string; committed_at: string }[];
-  jobs: { id: number; requester_email: string; algorithm: string; status: string; created_at: string }[];
+  jobs: { id: number; requester_email: string; algorithm: string; selected_columns: string[]; status: string; created_at: string }[];
   audit_summary: { total_entries: number; last_entry_hash: string | null };
 };
 
@@ -209,7 +208,6 @@ export async function joinStudy(
   body: {
     institution_email: string;
     institution_name: string;
-    public_key_share: string;
     key_commitment: string;
     invite_code: string;
   }

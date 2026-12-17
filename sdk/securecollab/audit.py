@@ -53,26 +53,30 @@ def verify_audit_trail(study_id: str, api_base_url: str, institution_email: str 
         prev_hash = entry_hash
     chain_valid = len(anomalies) == 0
     own_verified = True
-    if institution_email and chain_valid:
-        commit_log = local_state_path("commitments", f"{study_id}.log")
-        if commit_log.exists():
-            local_hashes = set()
-            for line in commit_log.read_text().strip().splitlines():
-                try:
-                    rec = json.loads(line)
-                    if rec.get("institution_email") == institution_email:
-                        local_hashes.add(rec.get("commitment_hash", ""))
-                except (json.JSONDecodeError, TypeError):
-                    pass
-            pk = api_get(api_base_url, f"/studies/{study_id}/public_key", email=institution_email)
-            server_commitments = [
-                u.get("commitment_hash")
-                for u in (pk.get("upload_commitments", []) if isinstance(pk, dict) else [])
-                if u.get("institution_email") == institution_email
-            ]
-            if local_hashes and not all(c in local_hashes for c in server_commitments):
-                own_verified = False
-                anomalies.append("A local commitment log is missing an upload commitment that the server has for this institution.")
+    commit_log = local_state_path("commitments", f"{study_id}.log")
+    if institution_email and commit_log.exists():
+        sent: set[str] = set()
+        confirmed: set[str] = set()
+        for line in commit_log.read_text(encoding="utf-8").splitlines():
+            try:
+                rec = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if rec.get("institution_email") == institution_email:
+                sent.add(rec.get("commitment_hash", ""))
+                if rec.get("confirmed"):
+                    confirmed.add(rec.get("commitment_hash", ""))
+        on_server = {
+            (e.get("details") or {}).get("commitment_hash", "")
+            for e in data
+            if e.get("action_type") == "dataset_uploaded" and e.get("actor_email") == institution_email
+        }
+        if sent and not on_server <= sent:
+            own_verified = False
+            anomalies.append("The server lists an upload for this institution that was not made here.")
+        if not confirmed <= on_server:
+            own_verified = False
+            anomalies.append("An upload that the server had confirmed is missing from the audit trail.")
     return {
         "chain_valid": chain_valid,
         "own_entries_verified": own_verified,

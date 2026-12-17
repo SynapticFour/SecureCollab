@@ -66,12 +66,12 @@ def negotiate_schema(
     local_columns = {c["name"]: c for c in analysis.get("columns", [])}
     protocol = api_get(api_base_url, f"/studies/{study_id}/protocol", email=institution_email)
     if not isinstance(protocol, dict):
-        raise SchemaError("Ungültiges Protocol")
+        raise SchemaError("Invalid protocol response")
     required = protocol.get("required_columns") or protocol.get("column_definitions") or []
     if not required:
         return {
             "compatible": False,
-            "issues": ["Kein required_columns im Protocol"],
+            "issues": ["The protocol has no required_columns"],
             "approved_mappings": [],
             "warnings": [],
         }

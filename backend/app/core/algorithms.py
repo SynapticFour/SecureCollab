@@ -23,7 +23,7 @@ ALGORITHM_REGISTRY: dict[str, dict] = {
         "clinical_use_case": "Association between two continuous markers.",
     },
     "group_comparison": {
-        "name": "Group Comparison (t-Test)",
+        "name": "Group Comparison (Index Halves)",
         "description": "Mean of the first half of the vector versus the mean of the second half.",
         "required_columns": 1,
         "column_types": ["float", "integer"],
@@ -120,6 +120,6 @@ ALGORITHM_REGISTRY: dict[str, dict] = {
         "parameters": {},
         "estimated_seconds": 6,
         "approximation_warning": "Thresholds must be precomputed as mask columns client-side.",
-        "clinical_use_case": "Subgroup efficacy for regulatory submissions.",
+        "clinical_use_case": "Compare a value across subgroups.",
     },
 }

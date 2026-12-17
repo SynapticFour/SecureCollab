@@ -49,13 +49,14 @@ from app.schemas import (
     StudyApprove,
     StudyCreate,
     StudyJoin,
+    StudyKeySubmit,
     StudyRequestComputation,
     StudySubmitDecryptionShare,
 )
 from app.services.audit_service import write_audit_log
-from app.services.bundle import BundleError, load_bundle
+from app.services.bundle import BundleError, CryptoError, load_bundle, load_public_context
 from app.services.compute_pool import ComputeBusyError, ComputeTimeoutError, run_he
-from app.services.he_service import run_on_datasets
+from app.services.he_service import check_ciphertexts, run_on_datasets
 from app.services.schema_service import check_schema_compatibility, protocol_payload_for_hash
 
 router = APIRouter(prefix="", tags=["studies"])
@@ -78,12 +79,63 @@ def _require_participant(session: Session, study_id: int, email: str) -> StudyPa
     return participant
 
 
-def _study_encryption_key(study: Study, participants: list[StudyParticipant]) -> str:
-    """Study public key is the creator's share. This is not threshold DKG."""
-    for p in participants:
-        if p.institution_email == study.created_by and p.public_key_share:
-            return p.public_key_share
-    return next((p.public_key_share for p in participants if p.public_key_share), "") or ""
+def _study_key_path(study_id: int) -> Path:
+    """The study key is a file: it has tens of MB and every request loads the study row."""
+    return STUDIES_UPLOADS_DIR / str(study_id) / "study_public.ctx"
+
+
+def _store_study_key(study: Study, public_key_share: str) -> None:
+    """Store the creator's public CKKS context as the study key. Not threshold DKG."""
+    assert study.id is not None
+    try:
+        raw = base64.b64decode(public_key_share, validate=True)
+        load_public_context(raw)
+    except (binascii.Error, ValueError) as e:
+        raise HTTPException(status_code=400, detail="public_key_share is not valid base64") from e
+    except CryptoError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    path = _study_key_path(study.id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(raw)
+    study.public_key_fingerprint = sha3_256_hex(raw)
+    study.updated_at = utc_now()
+
+
+def _activate(session: Session, study: Study, actor: str, details: dict[str, Any]) -> None:
+    study.status = "active"
+    study.updated_at = utc_now()
+    session.add(study)
+    write_audit_log(
+        session, study.id, "study_activated", actor,
+        {
+            **details,
+            "public_key_fingerprint": study.public_key_fingerprint,
+            "key_source": "creator_public_key",
+        },
+    )
+
+
+def _activate_without_protocol(session: Session, study: Study) -> None:
+    """A study without a schema protocol starts once the key and all participants are there."""
+    if study.status == "active" or not study.public_key_fingerprint:
+        return
+    if session.exec(select(StudyProtocol).where(StudyProtocol.study_id == study.id)).first():
+        return
+    count = session.exec(
+        select(func.count(col(StudyParticipant.id))).where(StudyParticipant.study_id == study.id)
+    ).one()
+    if count >= study.threshold_n:
+        _activate(session, study, "system", {"participant_count": count})
+
+
+def _require_all_contributions(study: Study, datasets: list[StudyDataset]) -> None:
+    """A result over fewer institutions than agreed would expose single ones."""
+    have = len({d.institution_email for d in datasets})
+    if have < study.threshold_n:
+        raise HTTPException(
+            status_code=400,
+            detail=f"{have} of {study.threshold_n} institutions have uploaded data",
+        )
 
 
 def _dry_run_valid(sub: SyntheticSubmission) -> bool:
@@ -102,14 +154,6 @@ def _release_compute_claim(job_id: int) -> None:
         session.commit()
 
 
-def _fingerprint(combined: str) -> str:
-    try:
-        raw = base64.b64decode(combined, validate=True) if isinstance(combined, str) else combined
-    except (ValueError, binascii.Error):
-        raw = combined.encode("utf-8") if isinstance(combined, str) else combined
-    return sha3_256_hex(raw)
-
-
 def _get_activation_status(study_id: int, session: Session) -> dict:
     study = session.get(Study, study_id)
     if not study:
@@ -125,13 +169,14 @@ def _get_activation_status(study_id: int, session: Session) -> dict:
                 n_compatible += 1
         except (json.JSONDecodeError, TypeError):
             continue
-    n_keys = sum(1 for p in participants if p.public_key_share)
+    n_keys = sum(1 for p in participants if is_key_commitment(p.key_commitment))
+    study_key = bool(study.public_key_fingerprint)
     protocol_finalized = sp is not None and sp.status == "finalized"
     all_schemas = len(schema_submissions) >= len(participants) and n_compatible == len(participants)
     emails_syn = {s.institution_email for s in synthetic if _dry_run_valid(s)}
     emails_part = {p.institution_email for p in participants}
     all_dry_run = emails_part <= emails_syn and len(participants) > 0
-    all_keys = len(participants) >= study.threshold_n and n_keys >= study.threshold_n
+    all_keys = study_key and n_keys >= study.threshold_n and n_keys == len(participants)
     can_activate = protocol_finalized and all_schemas and all_dry_run and all_keys
     return {
         "can_activate": can_activate,
@@ -139,7 +184,7 @@ def _get_activation_status(study_id: int, session: Session) -> dict:
             {"condition": "protocol_finalized", "met": protocol_finalized},
             {"condition": "all_schemas_compatible", "met": all_schemas, "details": {"n_submitted": len(schema_submissions), "n_compatible": n_compatible, "n_required": len(participants)}},
             {"condition": "dry_run_completed", "met": all_dry_run, "details": {"n_completed": len(emails_syn), "n_required": len(participants)}},
-            {"condition": "all_keys_submitted", "met": all_keys, "details": {"n_submitted": n_keys, "n_required": study.threshold_n}},
+            {"condition": "all_keys_submitted", "met": all_keys, "details": {"study_key": study_key, "n_submitted": n_keys, "n_required": max(study.threshold_n, len(participants))}},
         ],
     }
 
@@ -213,7 +258,6 @@ def studies_get(study_id: int, user: AuthUser = Depends(require_user)):
             "threshold_n": study.threshold_n,
             "threshold_t": study.threshold_t,
             "public_key_fingerprint": study.public_key_fingerprint,
-            "combined_public_key": study.combined_public_key if study.status == "active" else None,
             "protocol": protocol,
             "created_by": study.created_by,
             "invite_code": study.invite_code if study.created_by.lower() == user.email.lower() else None,
@@ -247,11 +291,18 @@ def studies_create(request: Request, body: StudyCreate, user: AuthUser = Depends
         session.add(study)
         session.commit()
         session.refresh(study)
+        if body.public_key_share:
+            try:
+                _store_study_key(study, body.public_key_share)
+            except HTTPException:
+                session.delete(study)
+                session.commit()
+                raise
+            session.add(study)
         part = StudyParticipant(
             study_id=study.id,
             institution_name=body.institution_name,
             institution_email=user.email,
-            public_key_share=body.public_key_share or "",
             key_commitment=commitment,
             key_share_committed_at=utc_now() if (body.public_key_share or commitment) else None,
         )
@@ -269,6 +320,38 @@ def studies_create(request: Request, body: StudyCreate, user: AuthUser = Depends
         }
 
 
+@router.post("/{study_id}/key")
+@rate_limit("10/hour")
+def studies_submit_key(
+    request: Request, study_id: int, body: StudyKeySubmit, user: AuthUser = Depends(require_user)
+):
+    """Creator only, before activation: set the public key that encrypts all uploads."""
+    commitment = body.key_commitment.strip().lower()
+    if not is_key_commitment(commitment):
+        raise HTTPException(status_code=400, detail="key_commitment must be 64 lowercase hex chars")
+    with Session(engine) as session:
+        study = session.get(Study, study_id)
+        if not study:
+            raise HTTPException(status_code=404, detail="Study not found")
+        if study.created_by != user.email:
+            raise HTTPException(status_code=403, detail="Only the study creator can set the study key")
+        if study.status == "active":
+            raise HTTPException(status_code=400, detail="The key of an active study cannot change")
+        participant = _require_participant(session, study_id, user.email)
+        _store_study_key(study, body.public_key_share)
+        participant.key_commitment = commitment
+        participant.key_share_committed_at = utc_now()
+        session.add(study)
+        session.add(participant)
+        write_audit_log(
+            session, study_id, "study_key_submitted", user.email,
+            {"public_key_fingerprint": study.public_key_fingerprint},
+        )
+        _activate_without_protocol(session, study)
+        session.commit()
+        return {"public_key_fingerprint": study.public_key_fingerprint, "status": study.status}
+
+
 @router.post("/{study_id}/protocol/create")
 def studies_protocol_create(study_id: int, body: ProtocolCreate, user: AuthUser = Depends(require_user)):
     with Session(engine) as session:
@@ -277,6 +360,8 @@ def studies_protocol_create(study_id: int, body: ProtocolCreate, user: AuthUser 
             raise HTTPException(status_code=404, detail="Study not found")
         if study.created_by != user.email:
             raise HTTPException(status_code=403, detail="Only the study creator can create the protocol")
+        if study.status == "active":
+            raise HTTPException(status_code=400, detail="The protocol of an active study cannot change")
         existing = session.exec(select(StudyProtocol).where(StudyProtocol.study_id == study_id)).first()
         if existing:
             raise HTTPException(status_code=400, detail="A protocol already exists for this study")
@@ -378,7 +463,6 @@ def studies_join(request: Request, study_id: int, body: StudyJoin, user: AuthUse
             study_id=study_id,
             institution_name=body.institution_name,
             institution_email=user.email,
-            public_key_share=body.public_key_share,
             key_commitment=commitment,
             key_share_committed_at=utc_now(),
         )
@@ -389,28 +473,11 @@ def studies_join(request: Request, study_id: int, body: StudyJoin, user: AuthUse
             user.email,
             {"institution": body.institution_name, "total_participants": len(participants) + 1},
         )
-        participants = list(session.exec(select(StudyParticipant).where(StudyParticipant.study_id == study_id)))
-        if not sp and len(participants) >= study.threshold_n:
-            combined = _study_encryption_key(study, participants)
-            if combined:
-                study.combined_public_key = combined
-                study.public_key_fingerprint = _fingerprint(combined)
-                study.status = "active"
-                study.updated_at = utc_now()
-                session.add(study)
-                write_audit_log(
-                    session, study_id, "study_activated", "system",
-                    {
-                        "public_key_fingerprint": study.public_key_fingerprint,
-                        "participant_count": len(participants),
-                        "key_source": "creator_public_key",
-                    },
-                )
+        _activate_without_protocol(session, study)
         session.commit()
         return {
             "study_id": study_id,
             "status": study.status,
-            "combined_public_key": study.combined_public_key if study.status == "active" else None,
             "message": "When a schema protocol exists, activate with POST /studies/{id}/activate." if sp else None,
         }
 
@@ -424,8 +491,9 @@ def studies_public_key(study_id: int, user: AuthUser = Depends(require_user)):
             raise HTTPException(status_code=404, detail="Study not found")
         _require_participant(session, study_id, user.email)
         datasets = list(session.exec(select(StudyDataset).where(StudyDataset.study_id == study_id)))
+        key = _study_key_path(study_id).read_bytes() if study.status == "active" else b""
         return {
-            "combined_public_key": study.combined_public_key,
+            "combined_public_key": base64.b64encode(key).decode("ascii"),
             "public_key_fingerprint": study.public_key_fingerprint,
             "key_model": "creator_public_key",
             "upload_commitments": [
@@ -593,20 +661,12 @@ def studies_activate(study_id: int, actor_email: str = "", user: AuthUser = Depe
         sp = session.exec(select(StudyProtocol).where(StudyProtocol.study_id == study_id)).first()
         participants = list(session.exec(select(StudyParticipant).where(StudyParticipant.study_id == study_id)))
         schema_submissions = list(session.exec(select(SchemaSubmission).where(SchemaSubmission.study_id == study_id)))
-        combined = _study_encryption_key(study, participants)
-        study.combined_public_key = combined
-        study.public_key_fingerprint = _fingerprint(combined) if combined else ""
-        study.status = "active"
-        study.updated_at = utc_now()
-        session.add(study)
-        schema_signatures = [s.institution_signature for s in schema_submissions]
-        write_audit_log(
-            session, study_id, "study_activated", user.email,
+        _activate(
+            session, study, user.email,
             {
                 "protocol_hash": sp.protocol_hash if sp else "",
                 "participant_count": len(participants),
-                "schema_attestations": schema_signatures,
-                "key_source": "creator_public_key",
+                "schema_attestations": [s.institution_signature for s in schema_submissions],
             },
         )
         session.commit()
@@ -640,9 +700,15 @@ def studies_upload_dataset(
             raise HTTPException(status_code=413, detail=f"File too large (max {MAX_UPLOAD_MB} MB)")
         file.file.close()
         try:
-            load_bundle(file_bytes)
+            bundle = load_bundle(file_bytes)
+            check_ciphertexts(bundle, _study_key_path(study_id).read_bytes())
         except BundleError as e:
             raise HTTPException(status_code=400, detail=f"Invalid ciphertext bundle: {e}") from e
+        sp = session.exec(select(StudyProtocol).where(StudyProtocol.study_id == study_id)).first()
+        if sp and bundle["n"] < sp.minimum_rows:
+            raise HTTPException(
+                status_code=400, detail=f"{bundle['n']} rows, the protocol requires {sp.minimum_rows}"
+            )
         ts_str = commitment_timestamp.strip() or _ts(utc_now())
         fp = study.public_key_fingerprint or ""
         commitment_hash = sha3_256_hex(file_bytes, fp, ts_str, user.email)
@@ -651,7 +717,7 @@ def studies_upload_dataset(
         path = study_dir / f"{uuid.uuid4().hex}.bin"
         path.write_bytes(file_bytes)
         try:
-            cols = json.loads(columns) if columns else []
+            cols = json.loads(bundle["columns"])
         except (json.JSONDecodeError, TypeError):
             cols = []
         sd = StudyDataset(
@@ -699,6 +765,14 @@ def studies_request_computation(
             raise HTTPException(status_code=400, detail=f"Algorithm {body.algorithm} is not allowed by this study")
         if body.algorithm not in ALGORITHM_REGISTRY:
             raise HTTPException(status_code=400, detail="Algorithm not in approved registry")
+        needed = ALGORITHM_REGISTRY[body.algorithm]["required_columns"]
+        if len(body.selected_columns) < needed:
+            # Without names, approvers would not know what they release.
+            raise HTTPException(
+                status_code=400, detail=f"{body.algorithm} needs at least {needed} selected_columns"
+            )
+        datasets = list(session.exec(select(StudyDataset).where(StudyDataset.study_id == study_id)))
+        _require_all_contributions(study, datasets)
         job = Job(
             study_id=study_id,
             dataset_id=None,
@@ -752,8 +826,7 @@ def studies_job_approve(
                 "required": study.threshold_t,
             }
         datasets = list(session.exec(select(StudyDataset).where(StudyDataset.study_id == study_id)))
-        if not datasets:
-            raise HTTPException(status_code=400, detail="This study has no datasets")
+        _require_all_contributions(study, datasets)
         missing = [d.file_path for d in datasets if not Path(d.file_path).exists()]
         if missing:
             raise HTTPException(status_code=404, detail="Dataset file not found")
@@ -997,6 +1070,7 @@ def studies_protocol(study_id: int, user: AuthUser = Depends(require_user)):
                     "id": j.id,
                     "requester_email": j.requester_email,
                     "algorithm": j.algorithm,
+                    "selected_columns": json.loads(j.selected_columns or "[]"),
                     "status": j.status,
                     "created_at": _ts(j.created_at),
                 }

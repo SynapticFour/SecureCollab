@@ -5,14 +5,16 @@
 version: "3.8"
 services:
   backend:
-    build: ../backend
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
     ports:
       - "8000:8000"
     volumes:
       - demo_data:/app/data
       - demo_uploads:/app/uploads
     environment:
-      - SECURECOLLAB_DATABASE_URL=sqlite:///./data/secure_collab.db
+      - SECURECOLLAB_DATABASE_URL=sqlite:////app/data/secure_collab.db
       - SECURECOLLAB_UPLOADS_DIR=/app/uploads
 
   frontend:
@@ -25,14 +27,18 @@ services:
       - backend
 
   seed:
-    build: ../backend
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
     command: ["python", "-m", "scripts.seed_demo"]
     volumes:
       - demo_data:/app/data
       - demo_uploads:/app/uploads
     environment:
-      - SECURECOLLAB_DATABASE_URL=sqlite:///./data/secure_collab.db
+      - SECURECOLLAB_DATABASE_URL=sqlite:////app/data/secure_collab.db
       - SECURECOLLAB_UPLOADS_DIR=/app/uploads
+      # The demo plays both institutions; their keys stay in this volume.
+      - SECURECOLLAB_STATE_DIR=/app/data/demo-institutions
     depends_on:
       - backend
 

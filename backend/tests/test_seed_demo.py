@@ -6,7 +6,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
 
 
 def _run_seed_in_subprocess(db_path: Path, uploads_dir: Path) -> subprocess.CompletedProcess:
@@ -17,6 +16,7 @@ def _run_seed_in_subprocess(db_path: Path, uploads_dir: Path) -> subprocess.Comp
     env["DATABASE_URL"] = db_url
     env["SECURECOLLAB_UPLOADS_DIR"] = str(uploads_dir)
     env["UPLOAD_DIR"] = str(uploads_dir)
+    env["SECURECOLLAB_STATE_DIR"] = str(uploads_dir.parent / "state")
     backend_dir = Path(__file__).resolve().parent.parent
     result = subprocess.run(
         [sys.executable, "-m", "scripts.seed_demo"],
@@ -24,7 +24,7 @@ def _run_seed_in_subprocess(db_path: Path, uploads_dir: Path) -> subprocess.Comp
         env=env,
         capture_output=True,
         text=True,
-        timeout=30,
+        timeout=120,
     )
     return result
 

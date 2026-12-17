@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from securecollab.exceptions import CryptoError, SchemaError
+from securecollab.exceptions import CryptoError
 
 
 def test_generate_contexts():
@@ -67,3 +67,38 @@ def test_dump_bundle_refuses_secret_context():
             "columns": ["x"],
             "n": 1,
         })
+
+
+def test_values_that_would_wrap_around_are_refused():
+    from securecollab.crypto import check_value_range
+
+    check_value_range({"blood_pressure": [130.0] * 10_000, "salary_thousands": [62.0] * 10_000})
+    with pytest.raises(CryptoError, match="larger unit"):
+        check_value_range({"salary": [62_000.0] * 1000})
+    with pytest.raises(CryptoError, match="nan"):
+        check_value_range({"x": [float("nan")]})
+
+
+def test_an_existing_key_is_not_replaced(tmp_path, monkeypatch):
+    monkeypatch.setenv("SECURECOLLAB_KEY_DIR", str(tmp_path))
+    from securecollab import crypto
+
+    share = crypto.generate_key_share("a@test.com", "correct-horse")
+    assert Path(share["secret_key_file"]).stat().st_mode & 0o077 == 0
+    with pytest.raises(CryptoError, match="already exists"):
+        crypto.generate_key_share("a@test.com", "correct-horse")
+    with pytest.raises(CryptoError, match="Wrong password"):
+        crypto.load_secret_key("a@test.com", "wrong")
+    crypto.load_public_context(Path(share["public_key_file"]).read_bytes())
+
+
+def test_contexts_with_other_parameters_are_refused():
+    import tenseal as ts
+    from securecollab.crypto import load_public_context
+
+    ctx = ts.context(ts.SCHEME_TYPE.CKKS, 8192, coeff_mod_bit_sizes=[60, 40, 40, 60])
+    ctx.generate_galois_keys()
+    ctx.global_scale = 2**40
+    ctx.make_context_public()
+    with pytest.raises(CryptoError, match="other CKKS parameters"):
+        load_public_context(ctx.serialize())

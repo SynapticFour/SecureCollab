@@ -1,8 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #!/usr/bin/env python3
 """Run an HE algorithm on encrypted.bin. Writes encrypted sufficient statistics.
-
-Pass a .secret file as the 5th argument to also write a plaintext finalized result.
+Decrypt them with decrypt.py.
 """
 from __future__ import annotations
 
@@ -10,7 +9,7 @@ import json
 import sys
 from pathlib import Path
 
-from algorithms import ALGORITHMS, finalize_encrypted_result
+from algorithms import ALGORITHMS
 from app.services.he_service import run_computation
 
 
@@ -19,7 +18,6 @@ def main() -> None:
     selected_columns: list[str] = []
     in_path = Path("encrypted.bin")
     out_path = Path("result.json")
-    secret_path: Path | None = None
 
     args = sys.argv[1:]
     if args:
@@ -35,8 +33,6 @@ def main() -> None:
         in_path = Path(args[2])
     if len(args) >= 4:
         out_path = Path(args[3])
-    if len(args) >= 5:
-        secret_path = Path(args[4])
 
     if not in_path.exists():
         print(f"Error: {in_path} not found.", file=sys.stderr)
@@ -53,14 +49,6 @@ def main() -> None:
 
     out_path.write_text(json.dumps(result, indent=2), encoding="utf-8")
     print(f"Algorithm '{algorithm}' wrote encrypted sufficient statistics to {out_path}")
-    print(json.dumps(result, indent=2)[:2000])
-
-    if secret_path and secret_path.exists():
-        plain = finalize_encrypted_result(secret_path.read_bytes(), result)
-        plain_path = out_path.with_name(out_path.stem + "_plain.json")
-        plain_path.write_text(json.dumps(plain, indent=2), encoding="utf-8")
-        print(f"Decrypted locally -> {plain_path}")
-        print(json.dumps(plain, indent=2))
 
 
 if __name__ == "__main__":

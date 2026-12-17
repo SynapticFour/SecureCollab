@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
 """Config and settings tests."""
-import pytest
 
 from app.config import (
     ALLOWED_UPLOAD_EXTENSIONS,

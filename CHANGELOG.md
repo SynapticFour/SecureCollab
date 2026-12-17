@@ -5,6 +5,33 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Fixed: results
+
+- **Subgroup and mask-group standard deviations were always 0, and the skewness was garbage**, for ordinary data such as blood pressure. The CKKS parameters left 20 bits for the sums. New parameters (217 bits, still 128-bit security), and the SDK refuses values that would not fit. **Keys and uploads made before must be created again.**
+- Datasets with another column order were averaged across columns, for example age with cholesterol. Columns are now matched by name and must be named in the request.
+- A file encrypted with another key was accepted and turned the joint result into noise. Uploads are now checked for key, row count and valid ciphertexts.
+- `finalize` refuses a key that is not the one of the study.
+
+### Fixed: workflow
+
+- The SDK's command line did not start (two errors), and no SDK call sent a login token. `securecollab login` stores one.
+- The backend image did not start, because it lacked the SDK. It is built from the repository root now: `docker build -f backend/Dockerfile .`. The codebase hash in the image covered the whole file system; it now covers the sources.
+- New commands `submit-key`, `join` and `finalize`. Before, the study creator could not hand in a key, and a study without one used the key of the first institution that joined.
+- `seed_demo` creates real encrypted data, and `demo_flow` takes it to the decrypted result.
+- `decrypt.py` could not read the key file that `encrypt.py` wrote.
+- A job that was running when the server stopped is open for approval again.
+
+### Changed
+
+- Correlation, regression, prevalence, survival and subgroup statistics work across several institutions, not only means.
+- A computation needs data from `threshold_n` institutions.
+- Every participant can fetch a released result; before only the requester could.
+- `verify-audit` notices a confirmed upload that is missing from the trail, and exits with 1 on anomalies.
+- The server does not start if the codebase hash cannot be computed. Before, audit entries said `unknown`.
+- `generate-key` writes the public key to a file instead of printing 50 MB, and never replaces an existing key.
+- The web pages no longer say that the private key exists nowhere, or that allowed algorithms are enforced cryptographically.
+- CI builds the backend image and runs the demo in it.
+
 ### Changed
 
 - Password + HMAC Bearer tokens (`POST /auth/register`, `/auth/login`). `X-User-Email` is not identity.

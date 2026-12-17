@@ -9,10 +9,16 @@ import os
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-from urllib.error import HTTPError, URLError
 
 from .audit import write_local_audit
-from .crypto import _secret_key_path, _sha3, encrypt_csv_with_public_context, load_secret_key, local_state_path
+from .crypto import (
+    _secret_key_path,
+    _sha3,
+    encrypt_csv_with_public_context,
+    load_secret_key,
+    local_state_path,
+    public_key_path,
+)
 from .exceptions import APIError, CryptoError, SchemaError
 from .http import api_get, api_post
 from .schema import analyze_csv_columns
@@ -51,6 +57,65 @@ def verify_study_public_key(study_id: str, api_base_url: str, email: str = "") -
     }
 
 
+def submit_study_key(
+    study_id: str, institution_email: str, api_base_url: str, password: str
+) -> dict[str, Any]:
+    """Creator only: give the study its public key. Prepares the key of all uploads."""
+    secret_ctx = load_secret_key(institution_email, password)
+    public_ctx = public_key_path(institution_email).read_bytes()
+    resp = api_post(
+        api_base_url,
+        f"/studies/{study_id}/key",
+        data={
+            "public_key_share": base64.b64encode(public_ctx).decode("ascii"),
+            "key_commitment": _sha3(secret_ctx),
+        },
+        email=institution_email,
+    )
+    write_local_audit(institution_email, "study_key_submitted", {"study_id": study_id})
+    return resp
+
+
+def join_study(
+    study_id: str,
+    institution_email: str,
+    institution_name: str,
+    invite_code: str,
+    api_base_url: str,
+    password: str,
+) -> dict[str, Any]:
+    """Join with the commitment of the local key. The key itself is not sent."""
+    resp = api_post(
+        api_base_url,
+        f"/studies/{study_id}/join",
+        data={
+            "institution_email": institution_email,
+            "institution_name": institution_name,
+            "key_commitment": _sha3(load_secret_key(institution_email, password)),
+            "invite_code": invite_code,
+        },
+        email=institution_email,
+    )
+    write_local_audit(institution_email, "study_joined", {"study_id": study_id})
+    return resp
+
+
+def finalize_job(
+    job_id: str, institution_email: str, api_base_url: str, password: str
+) -> dict[str, Any]:
+    """Fetch a released result and decrypt it. Works only with the creator's secret key."""
+    job = api_get(api_base_url, f"/jobs/{job_id}/result", email=institution_email)
+    if not isinstance(job, dict) or not job.get("result_json"):
+        status = job.get("status") if isinstance(job, dict) else "unknown"
+        raise APIError(f"No released result for job {job_id} (status: {status})")
+    result = job["result_json"]
+    secret_ctx = load_secret_key(institution_email, password)
+    own_key = _sha3(public_key_path(institution_email).read_bytes())
+    if result.get("key_fingerprint", own_key) != own_key:
+        raise CryptoError("This result belongs to another key. Only the study creator can decrypt it.")
+    return finalize_encrypted_result(secret_ctx, result)
+
+
 def run_dry_run(
     csv_path: str,
     study_id: str,
@@ -69,8 +134,8 @@ def run_dry_run(
             file_field="file",
             email=institution_email,
         )
-    except (APIError, HTTPError, URLError, OSError) as e:
-        return {"schema_valid": False, "issues": [type(e).__name__], "algorithms_tested": []}
+    except (APIError, OSError) as e:
+        return {"schema_valid": False, "issues": [str(e)], "algorithms_tested": []}
     write_local_audit(
         institution_email,
         "dry_run_completed",
@@ -106,13 +171,14 @@ def encrypt_and_upload(
     ts_str = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
     commitment_hash = _sha3(blob, fingerprint, ts_str, institution_email)
     commit_log_path = local_state_path("commitments", f"{study_id}.log")
+    entry = {
+        "timestamp": ts_str,
+        "commitment_hash": commitment_hash,
+        "dataset": csv_file.name,
+        "institution_email": institution_email,
+    }
     with open(commit_log_path, "a", encoding="utf-8") as f:
-        f.write(json.dumps({
-            "timestamp": ts_str,
-            "commitment_hash": commitment_hash,
-            "dataset": csv_file.name,
-            "institution_email": institution_email,
-        }) + "\n")
+        f.write(json.dumps(entry) + "\n")
     tmp_file = local_state_path("tmp", f"upload_{study_id}_{os.getpid()}.bin")
     tmp_file.write_bytes(blob)
     try:
@@ -133,6 +199,10 @@ def encrypt_and_upload(
         tmp_file.unlink(missing_ok=True)
     server_commitment = resp.get("commitment_hash", "")
     verified = server_commitment == commitment_hash
+    if verified:
+        # verify-audit can now tell a dropped upload from one that never arrived.
+        with open(commit_log_path, "a", encoding="utf-8") as f:
+            f.write(json.dumps({**entry, "confirmed": True}) + "\n")
     write_local_audit(
         institution_email,
         "encrypt_and_upload",
@@ -166,17 +236,10 @@ def compute_decryption_share(
             "error": "Local secret key not found. Run generate-key first.",
         }
     if password is None:
-        password = getpass.getpass("Passwort für den Secret Key: ")
-    key_errors: tuple[type[BaseException], ...] = (CryptoError, FileNotFoundError, ValueError)
-    try:
-        from cryptography.fernet import InvalidToken
-
-        key_errors = key_errors + (InvalidToken,)
-    except ImportError:
-        pass
+        password = getpass.getpass("Password of the secret key: ")
     try:
         secret_ctx = load_secret_key(institution_email, password)
-    except key_errors:
+    except (CryptoError, FileNotFoundError):
         return {
             "share_submitted": False,
             "job_id": job_id,
@@ -192,7 +255,7 @@ def compute_decryption_share(
             email=institution_email,
             token=token,
         )
-    except (HTTPError, URLError) as e:
+    except APIError as e:
         return {"share_submitted": False, "job_id": job_id, "error": str(e)}
     write_local_audit(institution_email, "decryption_share_submitted", {"study_id": study_id, "job_id": job_id})
     return {"share_submitted": True, "job_id": job_id, "key_commitment": commitment}
@@ -203,53 +266,54 @@ def generate_study_report(study_id: str, api_base_url: str, institution_email: s
 
     protocol = api_get(api_base_url, f"/studies/{study_id}/protocol", email=institution_email)
     if not isinstance(protocol, dict):
-        raise APIError("Ungültiges Protocol")
+        raise APIError("Invalid protocol response")
     audit_result = verify_audit_trail(study_id, api_base_url, institution_email)
     meta = protocol.get("study_metadata", {})
     lines = [
-        f"# Verifikationsbericht Study {study_id}",
+        f"# Verification report, study {study_id}",
         "",
-        "## Study-Parameter",
+        "## Study",
         f"- Name: {meta.get('name', '')}",
         f"- Status: {meta.get('status', '')}",
-        f"- Threshold: {meta.get('threshold_t', '')} von {meta.get('threshold_n', '')}",
-        f"- Public-Key-Fingerprint: `{meta.get('public_key_fingerprint', '')}`",
+        f"- Threshold: {meta.get('threshold_t', '')} of {meta.get('threshold_n', '')}",
+        f"- Public key fingerprint: `{meta.get('public_key_fingerprint', '')}`",
         "",
-        "## Teilnehmer",
+        "## Participants",
     ]
     for p in protocol.get("participants", []):
         lines.append(f"- {p.get('institution_name', '')} ({p.get('institution_email', '')})")
     lines.extend([
         "",
-        "## Erlaubte Algorithmen",
+        "## Allowed algorithms",
         "- " + ", ".join(protocol.get("allowed_algorithms", [])),
         "",
-        "## Upload-Commitments (Server)",
+        "## Upload commitments (server)",
     ])
     for d in protocol.get("datasets", []):
         lines.append(f"- {d.get('dataset_name', '')} / {d.get('institution_email', '')}: `{d.get('commitment_hash', '')[:24]}...`")
     lines.extend([
         "",
-        "## Audit-Trail-Verifikation",
-        f"- Kette gültig: **{'Ja' if audit_result['chain_valid'] else 'Nein'}**",
-        f"- Eigene Einträge verifiziert: **{'Ja' if audit_result['own_entries_verified'] else 'Nein'}**",
-        f"- Anzahl Einträge: {audit_result['total_entries']}",
+        "## Audit trail",
+        f"- Chain valid: **{'yes' if audit_result['chain_valid'] else 'NO'}**",
+        f"- Own uploads verified: **{'yes' if audit_result['own_entries_verified'] else 'NO'}**",
+        f"- Entries: {audit_result['total_entries']}",
     ])
     if audit_result.get("anomalies"):
         lines.append("")
-        lines.append("### Anomalien")
+        lines.append("### Anomalies")
         for a in audit_result["anomalies"]:
             lines.append(f"- {a}")
     lines.extend([
         "",
-        "## Kryptographische Garantien (Kurz)",
-        "- Rohdaten verlassen die Institution nur verschlüsselt (Study Public Key).",
-        "- Der Server entschlüsselt nicht; Ergebnisse sind Ciphertexts bis zur lokalen Finalisierung.",
-        "- Der Commitment bindet Ciphertext, Key-Fingerprint, Zeit und Institution.",
-        "- Der Audit Trail ist durch Hash-Verkettung manipulationssicher.",
-        "- Eine Ergebnis-Freigabe (Share) ist eine Autorisierung, keine partielle Entschlüsselung.",
+        "## What the design does, and what it does not",
+        "- Raw data leaves an institution only encrypted, with the public key of the study creator.",
+        "- The server does not decrypt. Results stay encrypted until the creator finalizes them locally.",
+        "- **The creator holds the only secret key.** It opens every upload of this study, if the creator obtains the file.",
+        "- A commitment binds ciphertext, key fingerprint, time and institution.",
+        "- The audit trail is hash-chained. A changed entry shows; a trail that the operator rebuilds as a whole does not.",
+        "- A release share is an authorization, not a partial decryption.",
         "",
-        f"*Erstellt: {datetime.now(timezone.utc).isoformat()}*",
+        f"*Created: {datetime.now(timezone.utc).isoformat()}*",
     ])
     report = "\n".join(lines)
     out_path = Path(f"{study_id}_verification_report.md")

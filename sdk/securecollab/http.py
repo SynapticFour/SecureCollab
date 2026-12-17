@@ -3,15 +3,28 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-HTTP_TIMEOUT = 30
+from .crypto import _safe_name, local_state_path, write_private_file
+from .exceptions import APIError
+
+# Keys and bundles are tens of MB, and the server checks them before it answers.
+HTTP_TIMEOUT = 120
 
 
-def _auth_headers(token: str = "") -> list[tuple[str, str]]:
+def _token_path(email: str) -> Path:
+    return local_state_path("tokens", f"{_safe_name(email.strip().lower())}.token")
+
+
+def _auth_headers(token: str = "", email: str = "") -> list[tuple[str, str]]:
+    """Use the given token, else SECURECOLLAB_TOKEN, else the one saved by ``api_login``."""
+    token = token or os.environ.get("SECURECOLLAB_TOKEN", "").strip()
+    if not token and email and _token_path(email).exists():
+        token = _token_path(email).read_text(encoding="utf-8").strip()
     if not token:
         return []
     return [("Authorization", f"Bearer {token}")]
@@ -20,10 +33,9 @@ def _auth_headers(token: str = "") -> list[tuple[str, str]]:
 def api_get(api_base_url: str, path: str, email: str = "", token: str = "") -> dict[str, Any] | list[Any]:
     url = f"{api_base_url.rstrip('/')}{path}"
     req = Request(url, method="GET")
-    for k, v in _auth_headers(token):
+    for k, v in _auth_headers(token, email):
         req.add_header(k, v)
-    with urlopen(req, timeout=HTTP_TIMEOUT) as resp:
-        return json.loads(resp.read().decode())
+    return _send(req)
 
 
 def api_post(
@@ -61,18 +73,31 @@ def api_post(
     else:
         req = Request(url, data=json.dumps(data or {}).encode(), method="POST")
         req.add_header("Content-Type", "application/json")
-    for k, v in _auth_headers(token):
+    for k, v in _auth_headers(token, email):
         req.add_header(k, v)
+    return _send(req)
+
+
+def _send(req: Request) -> Any:
     try:
         with urlopen(req, timeout=HTTP_TIMEOUT) as resp:
             return json.loads(resp.read().decode())
     except HTTPError as e:
-        raise URLError(f"HTTP {e.code}: {e.reason}") from e
+        try:
+            detail = json.loads(e.read().decode()).get("detail")
+        except (ValueError, AttributeError):
+            detail = None
+        hint = " Run `securecollab login` first." if e.code == 401 else ""
+        raise APIError(f"HTTP {e.code}: {detail or e.reason}.{hint}") from e
+    except URLError as e:
+        raise APIError(f"Server not reachable: {e.reason}") from e
 
 
 def api_login(api_base_url: str, email: str, password: str) -> str:
+    """Log in and save the token for later calls with the same e-mail."""
     body = api_post(api_base_url, "/auth/login", data={"email": email, "password": password})
     token = body.get("token")
     if not isinstance(token, str) or not token:
-        raise URLError("Login did not return a token")
+        raise APIError("Login did not return a token")
+    write_private_file(_token_path(email), token.encode("utf-8"))
     return token

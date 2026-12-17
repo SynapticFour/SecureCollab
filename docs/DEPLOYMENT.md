@@ -130,3 +130,6 @@ For a **controlled pilot** with one or a few partner institutions (e.g. syntheti
 
 This section is for orientation only and does not constitute legal or project-management advice.
 
+## Behind a reverse proxy
+
+Login and uploads are rate-limited per client address. Behind a proxy, set uvicorn's `FORWARDED_ALLOW_IPS` to the proxy's address. Otherwise all users share one limit. Keys and uploads have 50 to 100 MB; raise the proxy's body limit accordingly.

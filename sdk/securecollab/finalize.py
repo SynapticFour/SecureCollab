@@ -177,9 +177,9 @@ def finalize_encrypted_result(secret_context_bytes: bytes, result: dict[str, Any
 
     if alg == "prevalence_and_risk":
         n_o, n_e, a = d("sum_o"), d("sum_e"), d("sum_oe")
-        n_unexposed = n - n_e
-        if n_unexposed < 1:
-            n_unexposed = 1
+        if not (-0.5 < a < min(n_o, n_e) + 0.5 and max(n_o, n_e) < n + 0.5):
+            raise ValueError("Outcome and exposure must be 0/1 columns")
+        n_unexposed = max(n - n_e, 1)
         c = n_o - a
         rate_exposed = a / n_e if n_e else 0.0
         rate_unexposed = c / n_unexposed

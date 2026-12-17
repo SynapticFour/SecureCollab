@@ -152,13 +152,10 @@ def main() -> int:
         for col in numeric_columns
     }
 
-    context = ts.context(
-        ts.SCHEME_TYPE.CKKS,
-        poly_modulus_degree=8192,
-        coeff_mod_bit_sizes=[60, 40, 40, 60],
-    )
-    context.generate_galois_keys()
-    context.global_scale = 2**40
+    from app.services.bundle import load_public_context as _  # noqa: F401  makes the SDK importable
+    from securecollab.crypto import new_secret_context
+
+    context = new_secret_context()
     secret_ctx = context.serialize(save_secret_key=True)
     context.make_context_public()
     public_ctx = context.serialize()

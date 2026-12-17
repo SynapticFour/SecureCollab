@@ -5,6 +5,7 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI
+from sqlalchemy import text
 from sqlmodel import col, select
 
 from app.config import settings
@@ -25,6 +26,10 @@ async def lifespan(app: FastAPI):
     settings.upload_dir_path.mkdir(parents=True, exist_ok=True)
     settings.studies_upload_dir_path.mkdir(parents=True, exist_ok=True)
     create_db_and_tables()
+    with Session(engine) as session:
+        # This process runs the computations, so none can be running at its start.
+        session.execute(text("UPDATE jobs SET status = 'pending_approval' WHERE status = 'computing'"))
+        session.commit()
     if settings.compute_codebase_hash_on_startup:
         from app.services.integrity_service import get_deployment_integrity
         get_deployment_integrity()

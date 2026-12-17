@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Integration tests for studies API. Use TestClient, no running server."""
+import base64
 import io
 
 import pytest
@@ -9,7 +10,7 @@ from app.core.release import expected_release_share
 from app.core.security import sha3_256_hex
 from app.main import app
 from app.services.bundle import dump_bundle
-from tests.helpers import auth_headers
+from tests.helpers import auth_headers, dummy_bundle_bytes, encrypted, key_pair
 
 client = TestClient(app)
 
@@ -140,21 +141,15 @@ def test_join_study():
         json={
             "institution_email": JOINER,
             "institution_name": "Joiner Hospital",
-            "public_key_share": "dummy_base64_key_placeholder",
             "key_commitment": COMMIT_JOINER,
             "invite_code": invite,
         },
     )
-    assert r_join.status_code in (200, 400)
+    assert r_join.status_code == 200
 
 
 def test_upload_dataset():
-    file_bytes = dump_bundle({
-        "public_context": b"x",
-        "vectors": {"col1": b"y"},
-        "columns": ["col1"],
-        "n": 1,
-    })
+    file_bytes = dummy_bundle_bytes()
     r = client.post(
         "/datasets/upload",
         headers=_h(OWNER),
@@ -190,20 +185,7 @@ def test_upload_rejects_pickle():
 
 
 def test_request_and_approve_computation():
-    pytest.importorskip("tenseal")
-    import tenseal as ts
-
-    ctx = ts.context(ts.SCHEME_TYPE.CKKS, 8192, coeff_mod_bit_sizes=[60, 40, 40, 60])
-    ctx.global_scale = 2**40
-    ctx.generate_galois_keys()
-    enc = ts.ckks_vector(ctx, [1.0, 2.0, 3.0])
-    ctx.make_context_public()
-    file_bytes = dump_bundle({
-        "public_context": ctx.serialize(),
-        "vectors": {"col1": enc.serialize()},
-        "columns": ["col1"],
-        "n": 3,
-    })
+    file_bytes = dump_bundle(encrypted({"col1": [1.0, 2.0, 3.0]}))
     r_upload = client.post(
         "/datasets/upload",
         headers=_h(OWNER),
@@ -256,7 +238,7 @@ def test_full_multiparty_workflow():
             "threshold_n": 2,
             "allowed_algorithms": ["mean"],
             "column_definitions": [{"name": "x", "data_type": "float", "required": True}],
-            "public_key_share": "dummy_key_creator",
+            "public_key_share": base64.b64encode(key_pair()[0]).decode(),
             "key_commitment": COMMIT_INST1,
         },
     )
@@ -286,7 +268,6 @@ def test_full_multiparty_workflow():
         json={
             "institution_email": INST2,
             "institution_name": "Inst 2",
-            "public_key_share": "dummy_key_for_test",
             "key_commitment": COMMIT_INST2,
             "invite_code": invite,
         },
@@ -333,20 +314,7 @@ def test_full_multiparty_workflow():
     assert r_act.json().get("activated") is True or r_act.json().get("status") == "active", (
         f"Activation failed: {r_act.json()}"
     )
-    pytest.importorskip("tenseal")
-    import tenseal as ts
-
-    ctx = ts.context(ts.SCHEME_TYPE.CKKS, 8192, coeff_mod_bit_sizes=[60, 40, 40, 60])
-    ctx.global_scale = 2**40
-    ctx.generate_galois_keys()
-    enc = ts.ckks_vector(ctx, [1.0, 2.0, 3.0])
-    ctx.make_context_public()
-    file_bytes = dump_bundle({
-        "public_context": ctx.serialize(),
-        "vectors": {"x": enc.serialize()},
-        "columns": ["x"],
-        "n": 3,
-    })
+    file_bytes = dump_bundle(encrypted({"x": [1.0, 2.0, 3.0]}))
     r_up = client.post(
         f"/studies/{study_id}/upload_dataset",
         headers=_h(INST1),
@@ -358,6 +326,28 @@ def test_full_multiparty_workflow():
         },
     )
     assert r_up.status_code == 200, r_up.text
+    early = client.post(
+        f"/studies/{study_id}/request_computation",
+        headers=_h(INST1),
+        json={"requester_email": INST1, "algorithm": "mean", "selected_columns": ["x"]},
+    )
+    assert early.status_code == 400 and "1 of 2 institutions" in early.json()["detail"]
+    foreign = dump_bundle(encrypted({"x": [5.0]}, key="other"))
+    second = dump_bundle(encrypted({"x": [7.0]}))
+    for content, status in ((foreign, 400), (second, 200)):
+        r_up = client.post(
+            f"/studies/{study_id}/upload_dataset",
+            headers=_h(INST2),
+            files={"file": ("encrypted.bin", io.BytesIO(content), "application/octet-stream")},
+            data={"institution_email": INST2, "dataset_name": "Second", "columns": "[]"},
+        )
+        assert r_up.status_code == status, r_up.text
+    unnamed = client.post(
+        f"/studies/{study_id}/request_computation",
+        headers=_h(INST1),
+        json={"requester_email": INST1, "algorithm": "mean", "selected_columns": []},
+    )
+    assert unnamed.status_code == 400
     r_req = client.post(
         f"/studies/{study_id}/request_computation",
         headers=_h(INST1),
@@ -395,6 +385,12 @@ def test_full_multiparty_workflow():
     assert body["status"] == "completed"
     assert body.get("encrypted") is True
     assert body.get("result_json", {}).get("encrypted") is True
+    # The other institution may fetch the result, a stranger may not.
+    assert client.get(f"/jobs/{job_id}/result", headers=_h(INST2)).status_code == 200
+    assert client.get(f"/jobs/{job_id}/result", headers=_h("stranger@test.com")).status_code == 403
+    from algorithms import finalize_encrypted_result
+
+    assert finalize_encrypted_result(key_pair()[1], body["result_json"]) == {"mean": 3.25}
 
 
 def test_public_key_requires_auth_and_membership():
@@ -446,9 +442,66 @@ def test_join_without_invite_rejected():
         json={
             "institution_email": JOINER,
             "institution_name": "X",
-            "public_key_share": "k",
             "key_commitment": COMMIT_JOINER,
             "invite_code": "wrong-code",
         },
     )
     assert r_join.status_code == 403
+
+
+def test_study_needs_the_key_of_its_creator():
+    """Without one, the first joiner's key used to become the study key."""
+    r = client.post(
+        "/studies/create",
+        headers=_h(CREATOR),
+        json={
+            "name": "Key Study", "description": "x", "creator_email": CREATOR,
+            "institution_name": "H", "threshold_t": 1, "threshold_n": 2, "allowed_algorithms": ["mean"],
+        },
+    )
+    study_id, invite = r.json()["study_id"], r.json()["invite_code"]
+    joined = client.post(
+        f"/studies/{study_id}/join",
+        headers=_h(JOINER),
+        json={
+            "institution_email": JOINER, "institution_name": "J",
+            "key_commitment": COMMIT_JOINER, "invite_code": invite,
+        },
+    )
+    assert joined.json()["status"] == "draft"
+
+    def submit(email: str, context: bytes):
+        return client.post(
+            f"/studies/{study_id}/key",
+            headers=_h(email),
+            json={
+                "public_key_share": base64.b64encode(context).decode(),
+                "key_commitment": COMMIT_CREATOR,
+            },
+        )
+
+    public, secret = key_pair()
+    assert submit(JOINER, public).status_code == 403
+    refused = submit(CREATOR, secret)
+    assert refused.status_code == 400 and "secret key" in refused.json()["detail"]
+    assert submit(CREATOR, public).json()["status"] == "active"
+    assert submit(CREATOR, public).status_code == 400
+    sent = client.get(f"/studies/{study_id}/public_key", headers=_h(JOINER)).json()
+    assert base64.b64decode(sent["combined_public_key"]) == public
+
+
+def test_threshold_must_be_positive():
+    r = client.post(
+        "/studies/create",
+        headers=_h(CREATOR),
+        json={
+            "name": "T", "creator_email": CREATOR, "institution_name": "H",
+            "threshold_t": 0, "threshold_n": 2,
+        },
+    )
+    assert r.status_code == 422
+
+
+def test_non_ascii_token_is_unauthorized():
+    r = client.get("/studies", headers={"Authorization": "Bearer \u00fc.x".encode("latin-1")})
+    assert r.status_code == 401
