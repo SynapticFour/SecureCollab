@@ -131,6 +131,33 @@ def test_ciphertext_size_reasonable():
     assert len(raw) < 10 * 1024 * 1024, "Ciphertext should be under 10 MB for small vector"
 
 
+def test_distribution_is_not_in_the_registry():
+    assert "distribution" not in ALGORITHM_REGISTRY
+
+
+@pytest.mark.skipif(not TENSEAL_AVAILABLE, reason="tenseal not installed")
+def test_descriptive_and_survival_finalize_only_report_computed_fields():
+    from algorithms import finalize_encrypted_result
+    from app.services.he_service import run_computation
+
+    values = [10.0, 20.0, 30.0, 40.0]
+    bundle, secret = _make_simple_bundle(values)
+    descriptive = finalize_encrypted_result(
+        secret, run_computation(bundle, "descriptive_statistics", ["col1"])
+    )
+    assert set(descriptive) == {"mean", "std_dev", "variance", "skewness_approx", "n"}
+
+    times = [5.0, 10.0, 15.0, 20.0]
+    events = [1.0, 0.0, 1.0, 0.0]
+    pair, secret_pair = _make_two_column_bundle(times, events, "time", "event")
+    survival = finalize_encrypted_result(
+        secret_pair, run_computation(pair, "survival_analysis_approx", ["time", "event"])
+    )
+    assert set(survival) == {"mean_time", "event_count", "hazard_rate", "note"}
+    assert abs(survival["mean_time"] - (sum(times) / len(times))) < 0.5
+    assert abs(survival["event_count"] - sum(events)) < 0.5
+
+
 def test_combine_encrypted_results_single_and_empty():
     from app.services.he_service import combine_encrypted_results
 

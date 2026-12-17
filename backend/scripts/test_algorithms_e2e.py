@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """
-End-to-end test for SecureCollab algorithms using sample_clinical_data.csv.
+Manual check for SecureCollab algorithms using sample_clinical_data.csv.
+
+CI does not run this file. The gated tests are backend/tests/test_he_service.py.
 
 Builds a CKKS bundle from the CSV (same format as encrypt.py), runs selected
 algorithms, and prints results. Also checks that invalid column names produce

@@ -65,7 +65,7 @@ def jobs_request(request: Request, body: JobRequest, user: AuthUser = Depends(re
     with Session(engine) as session:
         dataset = session.get(Dataset, body.dataset_id)
         if not dataset:
-            raise HTTPException(status_code=404, detail="Dataset nicht gefunden")
+            raise HTTPException(status_code=404, detail="Dataset not found")
         owner = dataset.owner_email.lower() == user.email.lower()
         if not owner and not dataset.allow_external_requests:
             raise HTTPException(status_code=403, detail="This dataset does not accept external job requests")
@@ -91,17 +91,17 @@ def jobs_approve(request: Request, job_id: int, user: AuthUser = Depends(require
     with Session(engine) as session:
         job = session.get(Job, job_id)
         if not job:
-            raise HTTPException(status_code=404, detail="Job nicht gefunden")
+            raise HTTPException(status_code=404, detail="Job not found")
         if job.status != "pending":
-            raise HTTPException(status_code=400, detail=f"Job hat status {job.status}")
+            raise HTTPException(status_code=400, detail=f"Job status is {job.status}")
         dataset = session.get(Dataset, job.dataset_id)
         if not dataset:
-            raise HTTPException(status_code=404, detail="Dataset nicht gefunden")
+            raise HTTPException(status_code=404, detail="Dataset not found")
         if dataset.owner_email.lower() != user.email.lower():
             raise HTTPException(status_code=403, detail="Only the dataset owner can approve this job")
         path = Path(dataset.file_path)
         if not path.exists():
-            raise HTTPException(status_code=404, detail="Dataset-Datei nicht gefunden")
+            raise HTTPException(status_code=404, detail="Dataset file not found")
         algorithm = job.algorithm or job.computation_type or "mean"
         if algorithm not in ALGORITHM_REGISTRY:
             raise HTTPException(status_code=400, detail="Algorithm not in approved registry")
@@ -121,6 +121,11 @@ def jobs_approve(request: Request, job_id: int, user: AuthUser = Depends(require
             raise HTTPException(status_code=503, detail="Computation queue is full; retry later") from e
         except ComputeTimeoutError as e:
             raise HTTPException(status_code=504, detail="Computation timed out") from e
+        except ValueError as e:
+            _log.warning("HE computation rejected input for job %s: %s", job_id, e)
+            raise HTTPException(
+                status_code=400, detail="Invalid input for the selected algorithm or columns."
+            ) from e
         except Exception:
             _log.exception("HE computation failed for job %s", job_id)
             raise HTTPException(status_code=500, detail="Computation failed. Check algorithm and columns.")
@@ -146,9 +151,9 @@ def jobs_reject(job_id: int, user: AuthUser = Depends(require_user)):
     with Session(engine) as session:
         job = session.get(Job, job_id)
         if not job:
-            raise HTTPException(status_code=404, detail="Job nicht gefunden")
+            raise HTTPException(status_code=404, detail="Job not found")
         if job.status != "pending":
-            raise HTTPException(status_code=400, detail=f"Job hat status {job.status}")
+            raise HTTPException(status_code=400, detail=f"Job status is {job.status}")
         dataset = session.get(Dataset, job.dataset_id)
         if not dataset or dataset.owner_email.lower() != user.email.lower():
             raise HTTPException(status_code=403, detail="Only the dataset owner can reject this job")
@@ -164,7 +169,7 @@ def jobs_result(job_id: int, user: AuthUser = Depends(require_user)):
     with Session(engine) as session:
         job = session.get(Job, job_id)
         if not job:
-            raise HTTPException(status_code=404, detail="Job nicht gefunden")
+            raise HTTPException(status_code=404, detail="Job not found")
         dataset = session.get(Dataset, job.dataset_id) if job.dataset_id else None
         allowed = user.email.lower() == job.requester_email.lower() or (
             dataset is not None and dataset.owner_email.lower() == user.email.lower()

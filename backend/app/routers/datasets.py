@@ -121,7 +121,7 @@ def dataset_columns(dataset_id: int, user: AuthUser = Depends(require_user)):
     with Session(engine) as session:
         dataset = session.get(Dataset, dataset_id)
         if not dataset:
-            raise HTTPException(status_code=404, detail="Dataset nicht gefunden")
+            raise HTTPException(status_code=404, detail="Dataset not found")
         allowed = dataset.owner_email.lower() == user.email.lower()
         if not allowed:
             completed = session.exec(

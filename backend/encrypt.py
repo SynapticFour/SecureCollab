@@ -4,11 +4,9 @@
 from __future__ import annotations
 
 import base64
-import csv
 import json
 import os
 import sys
-from collections import defaultdict
 from pathlib import Path
 
 import tenseal as ts
@@ -20,35 +18,12 @@ from app.services.bundle import dump_bundle
 
 
 def _read_numeric_columns(csv_path: Path) -> tuple[list[str], dict[str, list[float]], int]:
-    cols: dict[str, list[float]] = defaultdict(list)
-    dropped: set[str] = set()
-    keys: list[str] | None = None
-    n = 0
-    with open(csv_path, newline="", encoding="utf-8") as f:
-        reader = csv.DictReader(f)
-        for row in reader:
-            n += 1
-            if keys is None:
-                keys = list(row.keys())
-            for k in keys:
-                if k in dropped:
-                    continue
-                val = row.get(k, "")
-                if val is None or val == "":
-                    dropped.add(k)
-                    cols.pop(k, None)
-                    continue
-                try:
-                    cols[k].append(float(val))
-                except (ValueError, TypeError):
-                    dropped.add(k)
-                    cols.pop(k, None)
-    if not keys or n == 0:
-        raise SystemExit("Fehler: Keine Daten in CSV.")
-    numeric = [k for k in keys if k not in dropped]
-    if not numeric:
-        raise SystemExit("Fehler: Keine numerischen Spalten gefunden.")
-    return numeric, {k: cols[k] for k in numeric}, n
+    from securecollab.crypto import CryptoError, read_csv_for_encryption
+
+    try:
+        return read_csv_for_encryption(csv_path, "exclude")
+    except CryptoError as e:
+        raise SystemExit(str(e)) from e
 
 
 def main() -> None:
@@ -59,11 +34,11 @@ def main() -> None:
     if len(sys.argv) >= 3:
         out_path = Path(sys.argv[2])
     if not csv_path.exists():
-        print(f"Fehler: {csv_path} nicht gefunden.", file=sys.stderr)
+        print(f"Error: {csv_path} not found.", file=sys.stderr)
         sys.exit(1)
 
     numeric_columns, column_vectors, n = _read_numeric_columns(csv_path)
-    print("Gefundene und verschlüsselte Spalten:", ", ".join(numeric_columns))
+    print("Encrypted columns:", ", ".join(numeric_columns))
 
     context = ts.context(
         ts.SCHEME_TYPE.CKKS,
@@ -77,7 +52,7 @@ def main() -> None:
     password = (sys.argv[3] if len(sys.argv) >= 4 else "").strip()
     if not password:
         raise SystemExit(
-            "Fehler: Passwort als drittes Argument erforderlich "
+            "Error: pass the password as the third argument "
             "(secret is Fernet-wrapped; never written in plaintext)."
         )
     salt = os.urandom(16)
@@ -86,8 +61,9 @@ def main() -> None:
     secret_path.write_bytes(b"SCF1" + salt + Fernet(key).encrypt(raw_secret))
     try:
         secret_path.chmod(0o600)
-    except OSError:
-        pass
+    except OSError as e:
+        secret_path.unlink(missing_ok=True)
+        raise SystemExit(f"Error: could not restrict secret key permissions: {e}") from e
     vectors_serialized = {
         col: ts.ckks_vector(context, column_vectors[col]).serialize()
         for col in numeric_columns
@@ -102,7 +78,7 @@ def main() -> None:
     out_path.write_bytes(dump_bundle(bundle))
     print(f"Encrypted {len(numeric_columns)} columns, {n} rows -> {out_path}")
     print(f"Secret key written to {secret_path} (not uploaded).")
-    print("Columns JSON (für Upload Form-Feld 'columns'):")
+    print("Columns JSON (upload form field 'columns'):")
     print(json.dumps(numeric_columns))
 
 

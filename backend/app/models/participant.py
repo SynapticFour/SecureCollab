@@ -16,5 +16,4 @@ class StudyParticipant(SQLModel, table=True):
     public_key_share: str = ""
     key_commitment: str = ""
     key_share_committed_at: datetime | None = None
-    has_approved_result: bool = False
     joined_at: datetime = Field(default_factory=utc_now)

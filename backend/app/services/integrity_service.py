@@ -14,7 +14,7 @@ _DEPLOYMENT_INTEGRITY: dict = {}
 compute_codebase_hash: Callable[[], dict] | None
 try:
     from integrity import compute_codebase_hash
-except Exception as e:
+except ImportError as e:
     logger.warning("Integrity module unavailable: %s", e)
     compute_codebase_hash = None
 

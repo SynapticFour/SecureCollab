@@ -39,27 +39,27 @@ def main() -> None:
         secret_path = Path(args[4])
 
     if not in_path.exists():
-        print(f"Fehler: {in_path} nicht gefunden.", file=sys.stderr)
+        print(f"Error: {in_path} not found.", file=sys.stderr)
         sys.exit(1)
     if algorithm not in ALGORITHMS:
-        print(f"Unbekannter Algorithmus: {algorithm}. Erlaubt: {list(ALGORITHMS.keys())}", file=sys.stderr)
+        print(f"Unknown algorithm: {algorithm}. Allowed: {list(ALGORITHMS.keys())}", file=sys.stderr)
         sys.exit(1)
 
     try:
         result = run_computation(in_path, algorithm, selected_columns)
     except Exception as e:
-        print(f"Berechnung fehlgeschlagen: {e}", file=sys.stderr)
+        print(f"Computation failed: {e}", file=sys.stderr)
         sys.exit(1)
 
     out_path.write_text(json.dumps(result, indent=2), encoding="utf-8")
-    print(f"Algorithmus '{algorithm}' ausgeführt -> {out_path} (encrypted sufficient statistics)")
+    print(f"Algorithm '{algorithm}' wrote encrypted sufficient statistics to {out_path}")
     print(json.dumps(result, indent=2)[:2000])
 
     if secret_path and secret_path.exists():
         plain = finalize_encrypted_result(secret_path.read_bytes(), result)
         plain_path = out_path.with_name(out_path.stem + "_plain.json")
         plain_path.write_text(json.dumps(plain, indent=2), encoding="utf-8")
-        print(f"Lokal entschlüsselt -> {plain_path}")
+        print(f"Decrypted locally -> {plain_path}")
         print(json.dumps(plain, indent=2))
 
 

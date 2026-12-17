@@ -9,15 +9,14 @@ import { createStudy } from "@/lib/api";
 import { ThresholdVisualizer } from "@/components/ThresholdVisualizer";
 
 const ALGORITHMS: { id: string; label: string; description: string }[] = [
-  { id: "descriptive_statistics", label: "Descriptive Statistics", description: "Mean, Std Dev, Variance, IQR, Skewness" },
+  { id: "descriptive_statistics", label: "Descriptive Statistics", description: "Mean, standard deviation, variance, skewness from moments" },
   { id: "correlation", label: "Correlation Analysis", description: "Pearson correlation between two columns" },
-  { id: "group_comparison", label: "Group Comparison (t-Test)", description: "Compare two groups" },
+  { id: "group_comparison", label: "Group Comparison", description: "Mean of the first half of the rows versus the second half" },
   { id: "linear_regression", label: "Linear Regression", description: "Slope and intercept (one predictor, one target)" },
-  { id: "distribution", label: "Distribution Overview", description: "Histogram approximation" },
-  { id: "multi_group_comparison", label: "Multi-Group Comparison", description: "ANOVA-style: mean/std per group, pairwise differences" },
-  { id: "logistic_regression_approx", label: "Logistic Regression (Approx)", description: "Binary outcome; exploratory only" },
-  { id: "pearson_correlation_matrix", label: "Pearson Correlation Matrix", description: "Full matrix for 2–6 columns (GWAS-style)" },
-  { id: "survival_analysis_approx", label: "Survival Analysis (Approx)", description: "Hazard rate, median survival approximation" },
+  { id: "multi_group_comparison", label: "Multi-Group Comparison", description: "Mean and standard deviation per group. No significance test." },
+  { id: "logistic_regression_approx", label: "Linear fit of a binary target", description: "One pass. Not logistic maximum likelihood." },
+  { id: "pearson_correlation_matrix", label: "Pearson Correlation Matrix", description: "Full matrix for 2–6 columns" },
+  { id: "survival_analysis_approx", label: "Time and event totals", description: "Mean time and events divided by total time. Not a survival curve." },
   { id: "prevalence_and_risk", label: "Prevalence and Risk", description: "Prevalence, Relative Risk, Odds Ratio" },
   { id: "federated_mean_aggregation", label: "Federated Mean Aggregation", description: "Weighted mean for meta-analysis" },
   { id: "subgroup_analysis", label: "Subgroup Analysis", description: "Stats per subgroup (mask columns)" },

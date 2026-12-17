@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import binascii
 import json
 from pathlib import Path
 from typing import Any
@@ -22,7 +23,7 @@ def _b64e(data: bytes) -> str:
 def _b64d(data: str) -> bytes:
     try:
         return base64.b64decode(data.encode("ascii"), validate=True)
-    except Exception as e:
+    except (binascii.Error, ValueError) as e:
         raise BundleError("Invalid base64 in bundle") from e
 
 

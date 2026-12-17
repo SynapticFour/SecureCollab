@@ -48,7 +48,7 @@ def system_integrity_verify(request: Request, expected: str = Query(..., alias="
     """Verify current codebase hash matches expected."""
     try:
         return verify_codebase_hash(expected)
-    except Exception:
+    except OSError:
         return {"verified": False, "expected_hash": expected, "current_hash": "unknown", "error": "Verification failed"}
 
 

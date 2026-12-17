@@ -9,7 +9,7 @@ Planned production-oriented features. Current state is Phase 1 (hobby / proof of
 - Password + HMAC token auth (email not verified)
 - Cryptographic commitments, hash-chained audit trail
 - Client SDK, web UI, multi-party workflow
-- Algorithm set: descriptive statistics, correlation, group comparison, linear regression, distribution, multi-group, logistic approx, correlation matrix, survival approx, prevalence/risk, federated mean, subgroup analysis
+- Algorithm set: descriptive statistics, correlation, group comparison, linear regression, multi-group, logistic approx, correlation matrix, survival totals, prevalence/risk, federated mean, subgroup analysis. `distribution` is not offered: CKKS cannot bin by value.
 
 ## Phase 2 (on interest)
 
