@@ -18,6 +18,12 @@ Planned production-oriented features. Current state is Phase 1 (hobby / proof of
 - PostgreSQL, Azure/AMD SEV-SNP; Vorbereitung auf DSGVO/HIPAA-Anforderungen (formale Compliance hängt von Deployment, Verträgen und Prozessen ab)
 - Federated mode (data never leaves institution)
 
+### Encrypted counting (separate track)
+
+Comparing answers that nobody can read, with proofs and three key holders. Runs as a
+[prototype](prototypes/peer-benchmark/) with invented participants. Steps to a reusable component:
+[docs/COUNTING.md](docs/COUNTING.md).
+
 ## Phase 3 (if validated)
 
 - Genomics use cases; federated compute nodes; marketplace; white-label

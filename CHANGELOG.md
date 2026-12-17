@@ -5,6 +5,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+
+- Prototype for encrypted counting with proofs and three key holders (`prototypes/peer-benchmark`), with invented participants only, and the steps to a component (`docs/COUNTING.md`).
+
 ### Fixed: results
 
 - **Subgroup and mask-group standard deviations were always 0, and the skewness was garbage**, for ordinary data such as blood pressure. The CKKS parameters left 20 bits for the sums. New parameters (217 bits, still 128-bit security), and the SDK refuses values that would not fit. **Keys and uploads made before must be created again.**
