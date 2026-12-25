@@ -31,16 +31,21 @@ const refused = (code, f) =>
 
 // The page only serves the package. Its policy is as strict as a real page could have it.
 const types = { ".js": "text/javascript", ".wasm": "application/wasm" };
+const files = new Map(
+  readdirSync(pkg)
+    .filter((name) => types[extname(name)])
+    .map((name) => [`/${name}`, { type: types[extname(name)], body: readFileSync(join(pkg, name)) }]),
+);
 const server = createServer((request, response) => {
   if (request.url === "/") {
     const policy = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'";
     response.writeHead(200, { "content-type": "text/html", "content-security-policy": policy });
     return response.end("<!doctype html><title>test</title>");
   }
-  const type = types[extname(request.url)];
-  if (!type) return response.writeHead(404).end();
-  response.writeHead(200, { "content-type": type });
-  response.end(readFileSync(join(pkg, request.url.replace(/[^\w.]/g, ""))));
+  const file = files.get(request.url);
+  if (!file) return response.writeHead(404).end();
+  response.writeHead(200, { "content-type": file.type });
+  response.end(file.body);
 });
 await new Promise((done) => server.listen(0, "127.0.0.1", done));
 const url = `http://127.0.0.1:${server.address().port}/`;
