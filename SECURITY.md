@@ -57,6 +57,7 @@ Accounts are email + password (PBKDF2). After login the API issues an HMAC-SHA25
 - Email addresses are **not verified**. Do not register real institutional mailboxes on a public instance.
 - Roles (`admin_emails`, …) still apply to the token subject. `/system/config-summary` is admin-only.
 - Production (`SECURECOLLAB_PRODUCTION=1`) refuses to start with the documented development `SECRET_KEY`.
+- The Compose files publish their ports on this computer only (`BIND_ADDRESS`) and sign with `SECRET_KEY` or a random key made at the first start and kept in the data volume. Started by hand without `SECRET_KEY`, the backend still uses the published development key: for one computer only.
 - This is not a substitute for institutional IdP/SSO. HSTS is enabled when production is set **or** `SECRET_KEY` is not the development default.
 
 Result release shares are `SHA3-256(job_id|email|key_commitment)` and must match the commitment stored at join. Arbitrary strings (`dummy_share`) are rejected. Shares are still authorizations, not CKKS partial decrypts.
