@@ -5,6 +5,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Security
+
+- **The Compose stacks listen on this computer only and make a signing key of their own.** They were open to the whole network and signed logins with the development key that stands in this repository, so anyone could sign in as anyone. `BIND_ADDRESS=0.0.0.0` opens them, `SECRET_KEY` sets a key. Everybody signs in again once.
+
 ### Added
 
 - Encrypted counting (`counting/`): a Rust library, the program `counting` for key holders and organisers, and a package for browsers and Node.js. Not reviewed, not for real answers. What is missing: `docs/COUNTING.md`.
